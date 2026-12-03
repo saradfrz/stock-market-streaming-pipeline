@@ -20,7 +20,7 @@ Inspect the Terraform plan before approving. The initial region scan checks East
 
 Terraform creates the resource group, AKS and its managed node group, and an HNS-enabled account with private `data`, `checkpoints` and `exports` containers. Bootstrap installs the namespace, storage Secret, Kafka StatefulSet and topic, then publishes the first workload revision. `ready` prints true when Azure reports a running, provisioned cluster, a provisioned tagged storage account, and Kubernetes reports the namespace, a ready Kafka replica, storage Secret and release pointer. Authentication and permission failures exit with an error.
 
-For a history-only session use `python main.py create-storage`. This targeted Terraform apply creates the container resources and their dependencies. Storage-only selection checks storage availability and location policy. It does not require AKS quota. A later full `create` reuses the recorded region and requires AKS quota there. If compute is unavailable there, download the capture, destroy the storage-only lab and use full `create` for a fresh region selection. It does not stop an existing AKS cluster. For an existing machine or a manual code update, run `python main.py deploy` after readiness is true.
+To acquire S3 history without provisioning Azure, follow the README's `download-history` instructions. When upgrading an existing platform, run `python main.py deploy` from the updated checkout after readiness is true.
 
 **Upgrading a running older lab.** Use the original state. Stop the old continuously running writers with `kubectl -n nvda-streaming scale deployment/collector deployment/medallion --replicas=0` using the lab context. Then run `create` to bootstrap this revision. The streams use the unversioned paths listed in the README. If your existing tables are in a versioned directory, those tables and checkpoints are separate from this run. Kafka retention determines how much of the original topic is still replayable. Historical archives are generated from Alpaca by the new capture command.
 
@@ -72,13 +72,13 @@ kubectl -n nvda-streaming get cm nvda-release -o jsonpath='{.data.bundle}'
 python main.py ready
 ~~~
 
-Compare the bundle ID to the one in the Actions log. Use README.md’s capture → download → destroy → create → upload → replay sequence for acceptance. After Gold succeeds, inspect Storage browser → exports →  silver-version directory. Check ordinary Parquet and CSV and the daily one-minute file in the nvda prefix. In another terminal, `kubectl -n nvda-streaming get jobs -w` shows the individual stages. Spark and producer Job logs are printed at completion.
+Compare the bundle ID to the one in the Actions log. Use the README’s download-history and historical commands for acceptance. The S3 capture persists across Azure teardown. After Gold succeeds, inspect Storage browser → exports →  silver-version directory. Check ordinary Parquet and CSV and the daily one-minute file in the nvda prefix. In another terminal, `kubectl -n nvda-streaming get jobs -w` shows the individual stages. Spark and producer Job logs are printed at completion.
 
 For local tests run `python -m unittest discover -s tests`. The Spark test needs Java 17 and `pip install pyspark==3.5.3`; its fixture uses a local stream, checkpoint restart, duplicate trade and out-of-order nanosecond timestamps. The archive test exercises the transfer functions with an in-memory blob substitute.
 
 ## 5. Destroy and check Network Watcher
 
-Stop cron or the live follow loop and let the active Job finish. Download history and result files you need. Run `python main.py destroy` from the state-owning checkout. Terraform shows the destruction plan. Destroy removes the account as well as the cluster, including its Kafka disk. Downloaded files in `historical-data/` survive.
+Pause scheduled writers and let the active session finish. Download history and result files you need. Run `python main.py destroy` from the state-owning checkout. Terraform shows the destruction plan. Destroy removes the account as well as the cluster, including its Kafka disk. Downloaded files in `historical-data/` survive.
 
 Azure can create a subscription-level group named `NetworkWatcherRG` when virtual networking is enabled. Before the first create, the launcher records whether that group or a previous lab already existed. After Terraform succeeds, cleanup checks the group. A new, empty lab-associated group can be removed. If it contains only the lab-region watcher, cleanup checks for remaining regional virtual networks, flow logs and connection monitors, and asks you to type the group name before removing that watcher. It rechecks that the group is empty before deleting it. Shared resources, other regions or a declined confirmation leave the group intact.
 

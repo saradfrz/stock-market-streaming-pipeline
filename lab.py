@@ -23,22 +23,32 @@ LAYERS = ("bronze", "silver", "gold")
 def parse():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("create", "create-storage", "plan", "deploy", "ready", "ingest", "pipeline", *LAYERS):
+    for name in ("create", "create-storage", "plan", "deploy", "ready"):
         commands.add_parser(name)
-    live = commands.add_parser("live")
-    live.add_argument("--follow", action="store_true", help="Repeat completed cycles until interrupted")
-    import demo_launcher
-    demo_launcher.add_arguments(commands.add_parser("demo", help="Run a timed Kafka and Spark session on AKS"))
+    commands.add_parser("live", help="Run a twelve-minute real-time IEX session")
+    for mode in ("historical", "download-history"):
+        mode_parser = commands.add_parser(mode)
+        mode_parser.add_argument("--s3", required=True, help="s3://bucket/optional-prefix")
+        mode_parser.add_argument("--start", required=True, type=feed.instant, help="UTC capture start")
+    from scripts.monitor import VIEWS
+    commands.add_parser("watch").add_argument("view", choices=VIEWS)
     destroy = commands.add_parser("destroy")
     destroy.add_argument("--include-existing-watcher", action="store_true")
     destroy.add_argument("--watcher-region", help="Original lab region when Terraform state is empty")
-    capture = commands.add_parser("capture")
+    maintenance = commands.add_parser("maintenance", help="Run a legacy archive or individual stage")
+    utilities = maintenance.add_subparsers(dest="utility", required=True)
+    for name in ("ingest", "pipeline", *LAYERS):
+        utilities.add_parser(name)
+    capture = utilities.add_parser("capture")
     for option in ("--start", "--end"):
         capture.add_argument(option, type=feed.instant, required=True)
     for name in ("download", "upload", "replay", "publish"):
-        p = commands.add_parser(name)
+        p = utilities.add_parser(name)
         p.add_argument("file", type=archive.checked_name, nargs=None if name in {"replay", "publish"} else "?")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.action == "maintenance":
+        args.action = args.utility
+    return args
 
 
 def infra(action):
@@ -72,12 +82,21 @@ def history(args):
 
 def execute(args):
     action = args.action
+    if action == "download-history":
+        import history_s3
+        return history_s3.save(args.s3, args.start)
+    if action == "watch":
+        from scripts.monitor import follow
+        return follow(args.view)
     subscription = os.environ.get("ARM_SUBSCRIPTION_ID")
     if not subscription or cluster.az("account", "show", "--query", "id") != subscription:
         raise RuntimeError("Set ARM_SUBSCRIPTION_ID to the active subscription as shown in README.md.")
-    if action == "demo":
-        import demo_launcher
-        return demo_launcher.run(args)
+    if action in {"historical", "live"}:
+        from session_launcher import launch
+        from history_s3 import read_url
+        url = read_url(args.s3, args.start) if action == "historical" else None
+        with cluster.connected():
+            return launch(action, getattr(args, "start", None), url)
     if action == "plan":
         return infra("plan")
     if action == "destroy":
@@ -106,7 +125,7 @@ def execute(args):
         if action == "deploy":
             return cluster.bundle()
         version = cluster.kube("get", "cm", "nvda-release", "-o", "jsonpath={.data.bundle}")
-        if action in {"live", "ingest"}:
+        if action == "ingest":
             env = ROOT / ".env"
             if env.exists():
                 secret = json.loads(cluster.kube("create", "secret", "generic", "alpaca-env",
@@ -125,12 +144,7 @@ def execute(args):
 
 
 def main():
-    arguments = parse()
-    while True:
-        execute(arguments)
-        if not getattr(arguments, "follow", False):
-            break
-        time.sleep(60)
+    execute(parse())
 
 
 if __name__ == "__main__":

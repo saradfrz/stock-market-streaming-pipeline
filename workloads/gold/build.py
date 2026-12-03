@@ -35,7 +35,7 @@ def build(spark, paths):
         try:
             if stream.readLine() == signature:
                 print("Gold already exported this Silver version with this release.")
-                return
+                return False
         finally:
             stream.close()
     trades = spark.read.format("delta").option("versionAsOf", int(version)).load(silver)
@@ -54,3 +54,4 @@ def build(spark, paths):
             stream.close()
     finally:
         frame.unpersist()
+    return True

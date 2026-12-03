@@ -1,1 +1,0 @@
-"""Timed NVDA Kafka demonstration."""
