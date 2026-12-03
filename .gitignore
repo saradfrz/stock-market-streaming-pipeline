@@ -1,0 +1,14 @@
+.terraform/
+*.tfstate*
+*.tfplan
+*.tfvars
+.env
+__pycache__/
+historical-data/*
+!historical-data/.gitkeep
+.venv/
+infra/watcher-baseline.json
+*.pyc
+.cron.lock
+cron.log
+infra/deploy.auto.tfvars.json
