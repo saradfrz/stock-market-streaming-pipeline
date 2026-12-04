@@ -8,13 +8,13 @@ permissions:
   contents: read
   id-token: write
 concurrency:
-  group: market-deploy
+  group: stock-marketet-deploy
   cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: market-streaming
+    environment: stock-marketet-streaming
     env:
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
