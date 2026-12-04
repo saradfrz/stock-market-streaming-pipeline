@@ -39,6 +39,6 @@ createServer(async (req, res) => {
   try {
     const data = await readFile(new URL('./dist' + file, import.meta.url));
     res.setHeader('Content-Type', types[file.split('.').pop()]);
-    res.end(data);
+    res.end(path === '/' ? data.toString('utf8').replaceAll('__MARKET_SYMBOL__', config.symbol) : data);
   } catch { res.writeHead(404).end(); }
 }).listen(4173, '127.0.0.1', () => console.log('Open http://127.0.0.1:4173'));

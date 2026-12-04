@@ -33,7 +33,7 @@ export function createReader(db, scan, symbol) {
     const [latest] = await query(`SELECT TRY_CAST(payload AS JSON)->>'$.run_id' AS run_id FROM ${scan('bronze')}
       WHERE (TRY_CAST(payload AS JSON)->>'$.run_id') IS NOT NULL ORDER BY kafka_timestamp DESC, partition DESC, "offset" DESC LIMIT 1`);
     const run = process.env.MARKET_RUN_ID || latest?.run_id;
-    const result = { symbol, run, silver: [], gold: [], bars: [], checked: new Date().toISOString() };
+    const result = { symbol, run, silver: [], gold: [], bars: [], windows: [], checked: new Date().toISOString() };
     if (!run) return result;
     await db.run(`CREATE OR REPLACE TEMP TABLE run_keys AS
       SELECT DISTINCT TRY_CAST(payload AS JSON)->>'$.symbol' AS symbol, TRY_CAST(payload AS JSON)->>'$.trade.t' AS event_time_raw,
@@ -48,6 +48,19 @@ export function createReader(db, scan, symbol) {
       last(price ORDER BY ${order}) AS close, count(*) AS trade_count,
       sum(price * CAST(size AS DECIMAL(18,0))) / sum(size) AS vwap
       FROM trades GROUP BY 1 ORDER BY 1`);
+    // Sample the trailing ten trades at the last trade of each observed minute.
+    result.windows = await query(`WITH rolling AS (
+      SELECT *, date_trunc('minute', event_time) AS bucket,
+        first_value(event_time_raw) OVER w AS window_start,
+        count(*) OVER w AS n, avg(price) OVER w AS mean,
+        sum(price * CAST(size AS DECIMAL(18,0))) OVER w / nullif(sum(size) OVER w, 0) AS weighted
+      FROM trades WINDOW w AS (PARTITION BY symbol ORDER BY ${order} ROWS BETWEEN 9 PRECEDING AND CURRENT ROW)
+    )
+    SELECT strftime(bucket, '%Y-%m-%dT%H:%M:00Z') AS minute,
+      window_start, event_time_raw AS window_end, mean, weighted
+    FROM rolling WHERE n = 10
+    QUALIFY row_number() OVER (PARTITION BY bucket ORDER BY ${descending}) = 1
+    ORDER BY bucket`);
     try {
       result.gold = await query(`SELECT symbol,event_time_raw,exchange,CAST(trade_id AS VARCHAR) AS id,
         window_start,trade_count,mean_10,open,high,low,close ${matched('gold')}
