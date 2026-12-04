@@ -7,25 +7,33 @@ import {WindowExplorer} from './window.jsx';
 function useSnapshot() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [progress,setProgress] = useState('');
   useEffect(() => {
     const abort = new AbortController();
-    let busy = false;
+    let timer;
     async function poll() {
-      if (busy) return;
-      busy = true;
+      let delay = 60000;
       try {
-        const response = await fetch('/api/snapshot', {signal: abort.signal, cache:'no-store'});
+        const response = await fetch('/api/snapshot?progress=1', {signal: abort.signal, cache:'no-store'});
         const body = await response.json();
-        if (!response.ok) throw Error(body.error || 'Refresh failed');
-        setData(body); setError('');
-      } catch (e) { if (!abort.signal.aborted) setError(e.message); }
-      finally { busy = false; }
+        if (response.status === 202) {
+          setError('');
+          setProgress(body.stage + ' · ' + body.elapsedSeconds + 's');
+          delay = 2000;
+        } else {
+          if (!response.ok) throw Error(body.error || 'Refresh failed');
+          setData(body); setError(''); setProgress('');
+        }
+      } catch (e) {
+        if (!abort.signal.aborted) { setError(e.message); setProgress(''); }
+      } finally {
+        if (!abort.signal.aborted) timer = setTimeout(poll, delay);
+      }
     }
     poll();
-    const timer = setInterval(poll, 60000);
-    return () => { clearInterval(timer); abort.abort(); };
+    return () => { clearTimeout(timer); abort.abort(); };
   }, []);
-  return {data, error};
+  return {data, error, progress};
 }
 
 const silver = [['event_time_raw','Event time (UTC)'],['symbol','Symbol'],['exchange','Exchange'],['id','Trade ID'],['price','Price'],['size','Shares'],['tape','Tape']];
@@ -63,15 +71,14 @@ function Dashboard({data}) {
   </>;
 }
 function App() {
-  const {data,error} = useSnapshot();
+  const {data,error,progress} = useSnapshot();
   return <main>
     <header><div><div className="brand"><i aria-hidden="true">∿</i> Market Pulse</div>
       <h1>{symbol} <span>Market monitor</span></h1></div><Clock/></header>
-    <div className="status"><span><b className={error?'warn':''}/> {error?'Refresh failed':data?'Connected to Delta':'Connecting to Delta…'}</span>
-      {data?.run && <span title={data.run}>Run <code>{data.run.slice(0,8)}</code></span>}
+    <div className="status"><span><b className={error?'warn':''}/> {error?'Refresh failed':progress || (data?'Connected to Delta':'Connecting to Delta…')}</span>
       <span>Refresh every 60s{data && ' · Last read '+data.checked.slice(11,19)+' UTC'}</span></div>
     {error && <p role="alert">{error} {data?'Showing the last successful read.':''}</p>}
-    <Dashboard key={data?.run || ''} data={data}/>
+    <Dashboard data={data}/>
   </main>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

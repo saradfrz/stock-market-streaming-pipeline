@@ -174,15 +174,25 @@ npm.cmd start
 
 When the terminal prints `Open http://127.0.0.1:4173`, open that address in your browser. Keep the terminal running while you use the dashboard.
 
+### Upgrade an existing Gold table
+
+Finish any active session. From the project root in the signed-in pipeline terminal, run the two commands below in order. The Gold job rebuilds the table from committed Silver history and adds the rolling VWAP and window membership to existing results. Restart the dashboard with `npm.cmd start` from its folder after the job completes.
+
+```powershell
+python main.py deploy
+python main.py maintenance gold
+```
+
 ### Read the page during a run
 
 | View | What to expect |
 | --- | --- |
-| Silver trades | Up to 100 recent validated, deduplicated trades matching the displayed run. |
-| Gold rolling ten-trade windows | Up to 100 committed windows whose final trade belongs to the displayed run. Gold needs ten valid trades for the symbol and normally refreshes at three-minute input boundaries. |
+| Silver trades | Up to 100 recent validated, deduplicated trades for the configured symbol. |
+| Sliding trade window | The shaded band shows the exact ten Silver trades referenced by the selected Gold row. Its dashed line is the Gold VWAP, calculated as total traded value divided by total shares. |
+| Gold rolling ten-trade windows | Up to 100 committed windows for the configured symbol. Gold needs ten valid trades for the symbol and normally refreshes at three-minute input boundaries. |
 | OHLC, trade count and VWAP | One candle, count and volume-weighted average price per UTC trade minute, calculated from all matching Silver trades. During replay, the horizontal axis shows the original market time. |
 
-The page selects the run on the most recent tagged Bronze message. Until a new run publishes its first trade, the previous run can remain visible. To follow one specific run, press **Ctrl+C** in the dashboard terminal, set `$env:MARKET_RUN_ID` to the run ID from the pipeline’s printed CSV destination, and run `npm.cmd start` again. To return to automatic selection, stop the dashboard, run `Remove-Item Env:MARKET_RUN_ID`, and restart it.
+The dashboard reads Silver and Gold directly for the symbol in `config.json`. It includes committed trades across sessions, ordered by market event time. Replaying already deduplicated trades can leave the dashboard unchanged.
 
 **If the page is empty**, check that you ran `live` or `historical` with a nonempty window. `download-history` only saves the capture. If Silver has rows and Gold is empty, wait for the first Gold commit and the next browser refresh. For a **403** or a failed read, inspect the dashboard terminal, confirm the selected account and check your blob data permissions.
 
