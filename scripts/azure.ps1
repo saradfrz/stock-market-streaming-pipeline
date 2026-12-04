@@ -3,7 +3,7 @@ function Invoke-Tool($program, [string[]]$arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$program $($arguments[0]) failed (exit $LASTEXITCODE)." }
 }
 
-function Get-LabSubscription {
+function Get-ProjectSubscription {
     if (!$env:ARM_SUBSCRIPTION_ID) {
         throw 'Set ARM_SUBSCRIPTION_ID as described in README.md.'
     }

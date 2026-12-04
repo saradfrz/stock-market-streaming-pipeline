@@ -29,7 +29,7 @@ def build(spark, paths):
     path_class = spark._jvm.org.apache.hadoop.fs.Path
     marker = path_class(paths["checkpoints"] + "/gold/last-success")
     fs = marker.getFileSystem(spark.sparkContext._jsc.hadoopConfiguration())
-    signature = version + "/" + os.environ.get("NVDA_RELEASE", "local")
+    signature = version + "/" + os.environ.get("MARKET_RELEASE", "local")
     if fs.exists(marker):
         stream = fs.open(marker)
         try:

@@ -1,4 +1,5 @@
 """A capture is one gzip JSONL file named for the SHA-256 of its stored bytes."""
+from settings import SYMBOL
 import gzip
 import hashlib
 import os
@@ -6,6 +7,7 @@ import re
 import tempfile
 from pathlib import Path
 
+PREFIX = f"{SYMBOL}/history/"
 NAME = re.compile(r"[a-f0-9]{64}\.jsonl\.gz")
 
 
@@ -35,7 +37,7 @@ def bucket():
 def upload(path, name):
     from azure.core.exceptions import ResourceExistsError
     verify(path, name)
-    blob = bucket().get_blob_client("history/" + name)
+    blob = bucket().get_blob_client(PREFIX + name)
     try:
         with path.open("rb") as stream:
             blob.upload_blob(stream, overwrite=False, validate_content=True)
@@ -56,7 +58,7 @@ def download(name, folder):
         temp = Path(output.name)
     try:
         with temp.open("wb") as output:
-            bucket().download_blob("history/" + name).readinto(output)
+            bucket().download_blob(PREFIX + name).readinto(output)
         verify(temp, name)
         temp.replace(target)
         return target
@@ -72,7 +74,7 @@ def save(events, folder):
             gz.write(event + b"\n")
             count += 1
     if not count:
-        raise ValueError("No NVDA IEX trades in this interval. Choose an active trading interval.")
+        raise ValueError(f"No {SYMBOL} IEX trades in this interval. Choose an active trading interval.")
     name = digest(path) + ".jsonl.gz"
     upload(path, name)
     print(f"{count} observations archived as {name}", flush=True)

@@ -1,3 +1,4 @@
+from settings import TOPIC
 from pyspark.sql import functions as F
 from common import drain
 
@@ -5,7 +6,7 @@ from common import drain
 def kafka_rows(spark):
     records = (spark.readStream.format("kafka")
                .option("kafka.bootstrap.servers", "kafka:9092")
-               .option("subscribe", "nvda.trades").option("startingOffsets", "earliest")
+               .option("subscribe", TOPIC).option("startingOffsets", "earliest")
                .option("maxOffsetsPerTrigger", "50000").load())
     return records.select("topic", "partition", "offset", F.col("timestamp").alias("kafka_timestamp"),
                          F.col("key").cast("string").alias("kafka_key"),

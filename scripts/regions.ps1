@@ -59,8 +59,8 @@ function Get-RegionIssue($location, $size, $policies, $aksLocations) {
     }
 }
 
-function Select-LabRegion {
-    $size = (Get-Content -Raw (Join-Path $infra 'lab.auto.tfvars.json') | ConvertFrom-Json).node_vm_size
+function Select-ProjectRegion {
+    $size = (Get-Content -Raw (Join-Path $infra 'platform.auto.tfvars.json') | ConvertFrom-Json).node_vm_size
     $policies = @(Get-LocationPolicies)
     $json = Invoke-Tool az @('provider','show','-n','Microsoft.ContainerService','-o','json')
     $provider = ($json -join "`n") | ConvertFrom-Json

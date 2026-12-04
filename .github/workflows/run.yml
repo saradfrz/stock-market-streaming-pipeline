@@ -1,4 +1,4 @@
-name: Run NVDA ingestion on existing AKS
+name: Run stock ingestion on existing AKS
 on: workflow_dispatch
 permissions:
   contents: read
@@ -6,7 +6,7 @@ permissions:
 jobs:
   ingest:
     runs-on: windows-latest
-    environment: nvda-lab
+    environment: market-streaming
     env:
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:

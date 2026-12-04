@@ -1,8 +1,9 @@
+from settings import SYMBOL
 import json
 import os
 from datetime import datetime, timezone
 
-URL = "https://data.alpaca.markets/v2/stocks/NVDA/trades"
+URL = f"https://data.alpaca.markets/v2/stocks/{SYMBOL}/trades"
 
 
 def instant(value):
@@ -27,11 +28,11 @@ def events(start, end):
             response = http.get(URL, params=params, timeout=(5, 45))
             response.raise_for_status()
             body = response.json()
-            if body.get("symbol") != "NVDA":
+            if body.get("symbol") != SYMBOL:
                 raise ValueError("Unexpected Alpaca symbol")
             for trade in body["trades"] or []:
                 if start <= instant(trade["t"]) < end:
-                    yield json.dumps({"symbol": "NVDA", "trade": trade}, separators=(",", ":")).encode()
+                    yield json.dumps({"symbol": SYMBOL, "trade": trade}, separators=(",", ":")).encode()
             token = body.get("next_page_token")
             if not token:
                 return

@@ -1,10 +1,11 @@
+from settings import SYMBOL
 import os
 from pyspark.sql import SparkSession
 
 
 def session(layer):
     host = os.environ["LAKE_ACCOUNT"] + ".dfs.core.windows.net"
-    spark = (SparkSession.builder.appName("nvda-" + layer)
+    spark = (SparkSession.builder.appName("market-" + layer)
              .config("spark.sql.session.timeZone", "UTC")
              .config("spark.sql.legacy.timeParserPolicy", "CORRECTED")
              .config("spark.sql.shuffle.partitions", "2")
@@ -13,7 +14,7 @@ def session(layer):
              .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
              .getOrCreate())
     spark.sparkContext._jsc.hadoopConfiguration().set("fs.azure.account.key." + host, os.environ["LAKE_KEY"])
-    paths = {name: f"abfss://{name}@{host}" for name in ("data", "checkpoints", "exports")}
+    paths = {name: f"abfss://{name}@{host}/{SYMBOL}" for name in ("data", "checkpoints", "exports")}
     return spark, paths
 
 

@@ -1,4 +1,5 @@
 """Store a complete twelve-minute window as one Azure blob."""
+from settings import SYMBOL
 import gzip
 import os
 import tempfile
@@ -7,7 +8,7 @@ from datetime import datetime, timezone
 from session import DURATION
 from source import archive, feed
 
-PREFIX = "history/windows/"
+PREFIX = f"{SYMBOL}/history/windows/"
 FILENAME = "%Y%m%dT%H%M%S%fZ.jsonl.gz"
 
 
@@ -15,7 +16,7 @@ def save(end):
     start = end - DURATION
     name = start.strftime(FILENAME)
     count = 0
-    print(f"Capturing NVDA IEX trades from {start.isoformat()} through {end.isoformat()} (exclusive)", flush=True)
+    print(f"Capturing {SYMBOL} IEX trades from {start.isoformat()} through {end.isoformat()} (exclusive)", flush=True)
     with tempfile.TemporaryFile() as file:
         with gzip.GzipFile(fileobj=file, mode="wb", mtime=0) as compressed:
             for record in feed.events(start, end):

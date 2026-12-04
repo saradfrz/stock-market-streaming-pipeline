@@ -2,7 +2,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-import lab
+import main
+from settings import SYMBOL
 
 try:
     from pyspark.sql import SparkSession
@@ -15,12 +16,12 @@ class StreamingExample(unittest.TestCase):
     def test_restart_overlap_late_trade_and_window(self):
         from silver.build import clean
         from gold.build import windows
-        spark = SparkSession.builder.master("local[2]").appName("nvda-check").config(
+        spark = SparkSession.builder.master("local[2]").appName("market-check").config(
             "spark.sql.shuffle.partitions", "1").config("spark.ui.enabled", "false").getOrCreate()
         spark.sparkContext.setLogLevel("ERROR")
 
         def event(i):
-            return json.dumps({"symbol": "NVDA", "trade": {"t": f"2026-01-05T15:00:00.{i:09d}Z",
+            return json.dumps({"symbol": SYMBOL, "trade": {"t": f"2026-01-05T15:00:00.{i:09d}Z",
                                "i": i, "x": "V", "p": i, "s": 1}})
 
         try:

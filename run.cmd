@@ -1,3 +1,3 @@
 @echo off
-python "%~dp0lab.py" %*
+python "%~dp0main.py" %*
 exit /b %errorlevel%

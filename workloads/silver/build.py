@@ -1,3 +1,4 @@
+from settings import SYMBOL
 from pyspark.sql import functions as F, types as T
 from common import drain
 
@@ -17,7 +18,7 @@ def clean(raw):
                           F.col("e.trade.p").alias("price"), F.col("e.trade.s").alias("size"),
                           F.col("e.trade.z").alias("tape"), F.col("e.trade.c").alias("conditions"))
     trades = trades.withColumn("event_time", F.to_timestamp("event_time_raw"))
-    valid = ((F.col("symbol") == "NVDA") & F.col("event_time").isNotNull()
+    valid = ((F.col("symbol") == SYMBOL) & F.col("event_time").isNotNull()
              & F.col("event_time_raw").rlike(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$")
              & F.col("trade_id").isNotNull() & (F.length(F.trim("exchange")) > 0)
              & (F.col("price") > 0) & (F.col("size") > 0))

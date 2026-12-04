@@ -1,3 +1,4 @@
+from settings import SYMBOL, TOPIC
 import sys
 import tempfile
 from pathlib import Path
@@ -19,7 +20,7 @@ def publish(events):
     for event in events:
         while True:
             try:
-                producer.produce("nvda.trades", key="NVDA", value=event, on_delivery=delivered)
+                producer.produce(TOPIC, key=SYMBOL, value=event, on_delivery=delivered)
                 break
             except BufferError:
                 producer.poll(0.5)
@@ -43,7 +44,7 @@ def main(mode, value):
     from azure.storage.blob import BlobClient
     import os
     cursor = BlobClient("https://" + os.environ["LAKE_ACCOUNT"] + ".blob.core.windows.net",
-                        "checkpoints", "live/through.txt", credential=os.environ["LAKE_KEY"])
+                        "checkpoints", f"{SYMBOL}/live/through.txt", credential=os.environ["LAKE_KEY"])
     try:
         through = feed.instant(cursor.download_blob().readall().decode())
     except ResourceNotFoundError as exc:

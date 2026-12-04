@@ -1,4 +1,5 @@
-"""Preserve the original daily one-minute CSV consumed by the lab dashboard."""
+"""Preserve the original daily one-minute CSV consumed by the project dashboard."""
+from settings import SYMBOL
 import csv
 import io
 import os
@@ -29,6 +30,6 @@ def export_daily(frame):
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(ordered.columns)
         writer.writerows(rows)
-        blob = exports.getBlockBlobReference(f"nvda/date={day}/nvda_1m.csv")
+        blob = exports.getBlockBlobReference(f"{SYMBOL}/date={day}/bars_1m.csv")
         blob.getProperties().setContentType("text/csv; charset=utf-8")
         blob.uploadText(out.getvalue())

@@ -1,4 +1,4 @@
-"""Twelve-minute NVDA trading sessions."""
+"""Twelve-minute stock trading sessions."""
 from datetime import timedelta
 
 INTERVAL_SECONDS = 180

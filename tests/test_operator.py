@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
-import lab
+import main
 from source import archive
 
 
@@ -35,7 +35,7 @@ class OperatorChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(archive, "bucket", return_value=storage), \
                 patch.dict("sys.modules", {"azure.core.exceptions": sdk_errors}):
             root = Path(tmp)
-            events = [b'{"symbol":"NVDA","trade":{"i":1}}', b'{"symbol":"NVDA","trade":{"i":2}}']
+            events = [json.dumps({"symbol": archive.SYMBOL, "trade": {"i": i}}).encode() for i in (1, 2)]
             name = archive.save(iter(events), root)
             local = archive.download(name, root / "historical-data")
             storage.files.clear()
@@ -50,22 +50,22 @@ class OperatorChecks(unittest.TestCase):
         from contextlib import nullcontext
         from types import SimpleNamespace
         name = "a" * 64 + ".jsonl.gz"
-        with patch.dict("os.environ", {"ARM_SUBSCRIPTION_ID": "test"}), patch.object(lab.cluster, "az", return_value="test"), patch.object(lab.cluster, "connected", return_value=nullcontext()), patch.object(lab.cluster, "kube", return_value="revision"), patch.object(lab.cluster, "run_job") as run:
-            lab.execute(SimpleNamespace(action="replay", file=name))
+        with patch.dict("os.environ", {"ARM_SUBSCRIPTION_ID": "test"}), patch.object(main.cluster, "az", return_value="test"), patch.object(main.cluster, "connected", return_value=nullcontext()), patch.object(main.cluster, "kube", return_value="revision"), patch.object(main.cluster, "run_job") as run:
+            main.execute(SimpleNamespace(action="replay", file=name))
         self.assertEqual([c.args for c in run.call_args_list], [
-            ("producer", ["replay", name], "revision"), *[(x, [], "revision") for x in lab.LAYERS]])
+            ("producer", ["replay", name], "revision"), *[(x, [], "revision") for x in main.LAYERS]])
 
     def test_replay_uses_no_live_secret(self):
-        spec = lab.cluster.job_spec("producer", ["replay", "sample"], "version")
+        spec = main.cluster.job_spec("producer", ["replay", "sample"], "version")
         self.assertNotIn("alpaca-env", json.dumps(spec))
-        self.assertIn("alpaca-env", json.dumps(lab.cluster.job_spec("producer", ["live", "time"], "v")))
+        self.assertIn("alpaca-env", json.dumps(main.cluster.job_spec("producer", ["live", "time"], "v")))
 
     def test_release_contains_runnable_pinned_templates(self):
         import base64
         import io
         import zipfile
         from unittest.mock import Mock
-        cluster = lab.cluster
+        cluster = main.cluster
         with patch.object(cluster, "kube"), patch.object(cluster, "apply") as apply:
             cluster.bundle()
         bundle, pointer = [entry.args[0] for entry in apply.call_args_list]
@@ -87,14 +87,14 @@ class OperatorChecks(unittest.TestCase):
             self.assertEqual(command[-1], args[-1] if args else "bronze")
 
     def test_shared_watcher_is_retained(self):
-        watcher = lab.watcher
+        watcher = main.watcher
         group = [{"type": "Microsoft.Network/networkWatchers", "location": "eastus", "id": "watcher"}]
         with patch.object(watcher, "exists", return_value=True), patch.object(watcher, "call", side_effect=[json.dumps(group), '[{"location":"eastus"}]']), patch.object(watcher, "az") as mutate:
             watcher.cleanup("eastus")
             mutate.assert_not_called()
 
     def test_watcher_cleanup_requires_no_input(self):
-        watcher = lab.watcher
+        watcher = main.watcher
         resources = [{"type": "Microsoft.Network/networkWatchers", "location": "eastus", "id": "watcher"}]
         with patch.object(watcher, "exists", return_value=True), patch.object(
                 watcher, "call", side_effect=[json.dumps(resources), "[]", "[]", "[]", "[]"]), patch.object(

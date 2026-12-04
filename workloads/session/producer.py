@@ -1,4 +1,5 @@
 """Publish paced Azure history or incoming IEX WebSocket events to Kafka."""
+from settings import SYMBOL
 import gzip
 import json
 import os
@@ -34,7 +35,7 @@ def historical():
                 for line in stream:
                     event = json.loads(line)
                     offset = (instant(event["trade"]["t"]) - origin).total_seconds()
-                    if event["symbol"] != "NVDA" or not previous <= offset < INTERVAL_SECONDS * INTERVALS:
+                    if event["symbol"] != SYMBOL or not previous <= offset < INTERVAL_SECONDS * INTERVALS:
                         raise ValueError("Unsorted or out-of-window Azure capture")
                     previous = offset
                     yield offset, event
@@ -70,18 +71,18 @@ def live():
                             "secret": os.environ["ALPACA_API_SECRET"]}))
         if not any(e.get("msg") == "authenticated" for e in messages(ws.recv(timeout=10))):
             raise RuntimeError("Alpaca authentication was not acknowledged")
-        ws.send(json.dumps({"action": "subscribe", "trades": ["NVDA"]}))
+        ws.send(json.dumps({"action": "subscribe", "trades": [SYMBOL]}))
         first = messages(ws.recv(timeout=10))
-        if not any(e.get("T") == "subscription" and "NVDA" in e["trades"] for e in first):
-            raise RuntimeError("Alpaca did not acknowledge the NVDA subscription")
-        print("Subscribed to live NVDA trades on IEX", flush=True)
+        if not any(e.get("T") == "subscription" and SYMBOL in e["trades"] for e in first):
+            raise RuntimeError(f"Alpaca did not acknowledge the {SYMBOL} subscription")
+        print(f"Subscribed to live {SYMBOL} trades on IEX", flush=True)
         pending = first
         def read(end, clock):
             nonlocal pending
             while True:
                 for event in pending:
-                    if event["T"] == "t" and event["S"] == "NVDA":
-                        yield {"symbol": "NVDA", "trade": event}
+                    if event["T"] == "t" and event["S"] == SYMBOL:
+                        yield {"symbol": SYMBOL, "trade": event}
                 pending = []
                 remaining = clock + end - time.monotonic()
                 if remaining <= 0:

@@ -1,20 +1,20 @@
-name: Deploy lab logic
+name: Deploy project logic
 on:
   push:
     branches: [main]
-    paths: ['workloads/**', 'scripts/cluster.py', 'lab.py', '.github/workflows/deploy.yml']
+    paths: ['workloads/**', 'config.json', 'scripts/cluster.py', 'main.py', '.github/workflows/deploy.yml']
   workflow_dispatch:
 permissions:
   contents: read
   id-token: write
 concurrency:
-  group: nvda-deploy
+  group: market-deploy
   cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: nvda-lab
+    environment: market-streaming
     env:
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ready=$(python lab.py ready)
+          ready=$(python main.py ready)
           echo "ready=$ready" >> "$GITHUB_OUTPUT"
           echo "Platform ready = $ready" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-java@v4
@@ -48,4 +48,4 @@ jobs:
           python -m unittest discover -s tests
       - name: Publish workload files
         if: steps.check.outputs.ready == 'true'
-        run: python lab.py deploy
+        run: python main.py deploy

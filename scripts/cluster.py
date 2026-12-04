@@ -12,10 +12,13 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from workloads.settings import SYMBOL, TOPIC
+
+RELEASE = "market-release-" + SYMBOL.lower()
 ROOT = Path(__file__).resolve().parents[1]
-NS = "nvda-streaming"
-GROUP = "rg-nvda-streaming-lab"
-CLUSTER = "aks-nvda-lab"
+NS = "market-streaming"
+GROUP = "rg-market-streaming"
+CLUSTER = "aks-market-streaming"
 PACKAGES = ",".join(("org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3",
                      "io.delta:delta-spark_2.12:3.2.1", "org.apache.hadoop:hadoop-azure:3.3.4"))
 
@@ -50,7 +53,7 @@ def connected():
 
 
 def apply(obj):
-    kube("apply", "--server-side", "--field-manager=nvda-lab", "-f", "-", data=json.dumps(obj))
+    kube("apply", "--server-side", "--field-manager=market-streaming", "-f", "-", data=json.dumps(obj))
 
 
 def alpaca_credentials():
@@ -66,7 +69,7 @@ def lake():
     account = az("storage", "account", "list", "-g", GROUP, "--query",
                  "[?tags.project=='stock-market-streaming-pipeline'].name")
     if not account or len(account.splitlines()) != 1:
-        raise RuntimeError("Expected one lab storage account.")
+        raise RuntimeError("Expected one project storage account.")
     key = az("storage", "account", "keys", "list", "-g", GROUP, "-n", account, "--query", "[0].value")
     return {"LAKE_ACCOUNT": account, "LAKE_KEY": key}
 
@@ -75,11 +78,14 @@ def bundle():
     work = ROOT / "workloads"
     kube("apply", "-f", str(work / "kafka.yaml"))
     kube("rollout", "status", "statefulset/kafka", "--timeout=8m")
+    kube("exec", "kafka-0", "--", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server",
+         "localhost:9092", "--create", "--if-not-exists", "--topic", TOPIC,
+         "--partitions", "1", "--replication-factor", "1")
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w") as z:
         for path in sorted(work.rglob("*.py")):
             z.writestr(zipfile.ZipInfo(path.relative_to(work).as_posix()), path.read_bytes())
-    files = {"jobs.zip": stream.getvalue(), "spark_job.py": (work / "spark_job.py").read_bytes(),
+    files = {"config.json": json.dumps({"symbol": SYMBOL}).encode(), "jobs.zip": stream.getvalue(), "spark_job.py": (work / "spark_job.py").read_bytes(),
              "requirements.txt": (work / "requirements.txt").read_bytes()}
     data = {k: base64.b64encode(v).decode() for k, v in files.items()}
     templates = {kind: job_spec(layer, args, "__BUNDLE__")
@@ -87,10 +93,10 @@ def bundle():
                                            ("replay", "producer", ["replay", "__INPUT__"]),
                                            *((stage, stage, []) for stage in ("bronze", "silver", "gold")))}
     data["jobs.json"] = base64.b64encode(json.dumps(templates).encode()).decode()
-    version = "nvda-code-" + hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+    version = "market-code-" + hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
     apply({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": version},
            "immutable": True, "binaryData": data})
-    apply({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "nvda-release"},
+    apply({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": RELEASE, "labels": {"market-release": "active"}},
            "data": {"bundle": version}})
     print("Deployed", version)
 
@@ -100,16 +106,14 @@ def bootstrap():
     apply({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "lake-access"},
            "data": {k: base64.b64encode(v.encode()).decode() for k, v in lake().items()}})
     bundle()
-    kube("exec", "kafka-0", "--", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server",
-         "localhost:9092", "--create", "--if-not-exists", "--topic", "nvda.trades",
-         "--partitions", "1", "--replication-factor", "1")
+
 
 
 def ready():
     if az("group", "exists", "-n", GROUP).lower() == "false":
         return False
     status = az("aks", "list", "-g", GROUP, "--query",
-                "[?name=='aks-nvda-lab' && provisioningState=='Succeeded' && powerState.code=='Running'].name")
+                "[?name=='aks-market-streaming' && provisioningState=='Succeeded' && powerState.code=='Running'].name")
     if status != CLUSTER:
         return False
     storage = az("storage", "account", "list", "-g", GROUP, "--query",
@@ -121,7 +125,7 @@ def ready():
             return False
         return (kube("get", "sts", "kafka", "--ignore-not-found", "-o", "jsonpath={.status.readyReplicas}") == "1"
                 and bool(kube("get", "secret", "lake-access", "--ignore-not-found", "-o", "name"))
-                and bool(kube("get", "cm", "nvda-release", "--ignore-not-found", "-o", "name")))
+                and bool(kube("get", "cm", "-l", "market-release=active", "-o", "name")))
 
 
 def job_spec(layer, args, version, module="source.publish", needs_api=False):
@@ -141,7 +145,8 @@ def job_spec(layer, args, version, module="source.publish", needs_api=False):
                    "--conf", "spark.ui.enabled=false", "--conf", "spark.jars.ivy=/tmp/ivy",
                    "--packages", PACKAGES, "--py-files", "/app/jobs.zip", "/app/spark_job.py", layer]
     container = {"name": layer, "image": image, "command": command, "workingDir": "/tmp",
-                 "env": [{"name": "SPARK_LOCAL_IP", "value": "127.0.0.1"},
+                 "env": [{"name": "MARKET_CONFIG", "value": "/app/config.json"},
+                         {"name": "SPARK_LOCAL_IP", "value": "127.0.0.1"},
                          {"name": "PYTHONPATH", "value": "/app/jobs.zip"}],
                  "envFrom": [{"secretRef": {"name": "lake-access"}}], "volumeMounts": mounts,
                  "resources": {"requests": {"cpu": "100m" if producer else "1",
@@ -160,7 +165,7 @@ def run_job(layer, args, version):
     obj = json.loads(base64.b64decode(encoded))[kind]
     pod = obj["spec"]["template"]["spec"]
     pod["volumes"][0]["configMap"]["name"] = version
-    pod["containers"][0]["env"].append({"name": "NVDA_RELEASE", "value": version})
+    pod["containers"][0]["env"].append({"name": "MARKET_RELEASE", "value": version})
     if layer == "producer":
         pod["containers"][0]["command"][-1] = args[1]
     name = obj["metadata"]["name"]

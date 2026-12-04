@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from scripts import cluster, monitor
 
-JOB = "nvda-session"
+JOB = "market-session"
 
 
 def with_status(command, name):
@@ -36,7 +36,7 @@ def clear_finished():
 
 def launch(mode, end, capture=None):
     clear_finished()
-    version = cluster.kube("get", "cm", "nvda-release", "-o", "jsonpath={.data.bundle}")
+    version = cluster.kube("get", "cm", cluster.RELEASE, "-o", "jsonpath={.data.bundle}")
     needs_api = mode != "historical"
     if needs_api:
         cluster.alpaca_credentials()
@@ -59,10 +59,10 @@ def launch(mode, end, capture=None):
             container["command"] = with_status(container["command"], container["name"])
             container["volumeMounts"].append({"name": "status", "mountPath": "/session-status"})
             container["env"].extend({"name": key, "value": value} for key, value in {
-                "NVDA_RELEASE": version, "SESSION_MODE": mode, "SESSION_ID": run_id}.items())
+                "MARKET_RELEASE": version, "SESSION_MODE": mode, "SESSION_ID": run_id}.items())
         if capture:
             producer["env"].append({"name": "CAPTURE_NAME", "value": capture})
-        print(f"CSV destination: exports/nvda/runs/{run_id}/", flush=True)
+        print(f"CSV destination: exports/{cluster.SYMBOL}/runs/{run_id}/", flush=True)
     created = json.loads(cluster.kube("create", "-f", "-", "-o", "json", data=json.dumps(job)))
     print(f"Started {mode}, job {JOB}", flush=True)
     monitor.observe(JOB, created["metadata"]["uid"], saving)

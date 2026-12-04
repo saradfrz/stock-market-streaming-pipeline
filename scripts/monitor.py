@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 
-from scripts import cluster
+from scripts import cluster, terminal_layout
 
 VIEWS = ("broker", "kafka", "producer", "spark", "bronze", "silver", "gold", "csv")
 LAYERS = {"bronze", "silver", "gold", "csv"}
@@ -16,7 +16,7 @@ def log_command(view, pod):
     base = ["kubectl", "-n", cluster.NS]
     if view == "kafka":
         return [*base, "exec", "kafka-0", "--", "/opt/kafka/bin/kafka-console-consumer.sh",
-                "--bootstrap-server", "localhost:9092", "--topic", "nvda.trades", "--property", "print.offset=true"]
+                "--bootstrap-server", "localhost:9092", "--topic", cluster.TOPIC, "--property", "print.offset=true"]
     if view == "broker":
         return [*base, "logs", "-f", "--tail=15", "kafka-0"]
     return [*base, "logs", "-f", pod, "-c", "spark" if view in LAYERS else view]
@@ -34,7 +34,7 @@ def stream(view, pod):
 
 def follow(view):
     with cluster.connected():
-        if stream(view, "job/nvda-session"):
+        if stream(view, "job/market-session"):
             raise RuntimeError(f"{view} log stream failed")
 
 
@@ -43,6 +43,7 @@ def observe(job, uid, saving):
     views = ["broker", "producer"] if saving else ["broker", "producer", "spark"]
     if windows and not saving:
         views += ["kafka", "bronze", "silver", "gold", "csv"]
+    layout = dict(zip(views, terminal_layout.tiles(terminal_layout.work_area(), len(views)))) if windows else {}
     processes = {}
     # Each viewer inherits this run's temporary kubeconfig.
     try:
@@ -65,8 +66,10 @@ def observe(job, uid, saving):
             for view in views:
                 if view not in processes and (view in ready or view in LAYERS and "spark" in ready):
                     args = [sys.executable, "-u", "-m", "scripts.monitor", view, pod_name]
-                    processes[view] = subprocess.Popen(args, cwd=cluster.ROOT,
-                        creationflags=subprocess.CREATE_NEW_CONSOLE if windows else 0, start_new_session=os.name != "nt")
+                    if windows:
+                        host = os.path.join(os.environ["SystemRoot"], "System32", "conhost.exe")
+                        args = [host, *args, *map(str, layout[view])]
+                    processes[view] = subprocess.Popen(args, cwd=cluster.ROOT, start_new_session=os.name != "nt")
             conditions = state.get("status", {}).get("conditions", [])
             done = next((c for c in conditions if c["type"] in {"Failed", "Complete"} and c["status"] == "True"), None)
             if done:
@@ -98,4 +101,7 @@ def observe(job, uid, saving):
 
 
 if __name__ == "__main__":
-    sys.exit(stream(*sys.argv[1:]))
+    view, pod, *bounds = sys.argv[1:]
+    if bounds:
+        terminal_layout.place_console(f"{cluster.SYMBOL} | {view.upper()}", *map(int, bounds))
+    sys.exit(stream(view, pod))

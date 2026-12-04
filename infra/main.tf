@@ -25,20 +25,20 @@ variable "node_vm_size" {
 }
 
 locals {
-  group = "rg-nvda-streaming-lab"
-  tags  = { project = "stock-market-streaming-pipeline", environment = "student-lab" }
+  group = "rg-market-streaming"
+  tags  = { project = "stock-market-streaming-pipeline", environment = "student-project" }
 }
 
-resource "azurerm_resource_group" "lab" {
+resource "azurerm_resource_group" "project" {
   name     = local.group
   location = var.location
   tags     = local.tags
 }
 
 resource "azurerm_storage_account" "lake" {
-  name                            = "nvda${substr(sha256(lower(data.azurerm_client_config.current.subscription_id)), 0, 18)}"
-  location                        = azurerm_resource_group.lab.location
-  resource_group_name             = azurerm_resource_group.lab.name
+  name                            = "market${substr(sha256(lower(data.azurerm_client_config.current.subscription_id)), 0, 18)}"
+  location                        = azurerm_resource_group.project.location
+  resource_group_name             = azurerm_resource_group.project.name
   account_tier                    = "Standard"
   account_replication_type        = "LRS"
   account_kind                    = "StorageV2"
@@ -55,11 +55,11 @@ resource "azurerm_storage_container" "filesystem" {
 }
 
 resource "azurerm_kubernetes_cluster" "streaming" {
-  name                = "aks-nvda-lab"
-  location            = azurerm_resource_group.lab.location
-  resource_group_name = azurerm_resource_group.lab.name
-  node_resource_group = "rg-nvda-streaming-lab-nodes"
-  dns_prefix          = "nvda-streaming"
+  name                = "aks-market-streaming"
+  location            = azurerm_resource_group.project.location
+  resource_group_name = azurerm_resource_group.project.name
+  node_resource_group = "rg-market-streaming-nodes"
+  dns_prefix          = "market-streaming"
   sku_tier            = "Free"
   oidc_issuer_enabled = true
   default_node_pool {

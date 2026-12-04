@@ -1,4 +1,5 @@
 """Drain bounded Kafka and Delta snapshots in the shared Spark driver."""
+from settings import SYMBOL
 import csv
 import os
 import tempfile
@@ -28,7 +29,7 @@ def export_window(spark, paths, index):
     raw = spark.read.format("delta").load(paths["data"] + "/bronze")
     trades = spark.read.format("delta").load(paths["data"] + "/silver")
     frame = interval_bars(raw, trades, run_id, index)
-    name = f"nvda/runs/{run_id}/interval-{index:02d}.csv"
+    name = f"{SYMBOL}/runs/{run_id}/interval-{index:02d}.csv"
     azure = spark._jvm.com.microsoft.azure.storage
     account = azure.CloudStorageAccount.parse(
         "DefaultEndpointsProtocol=https;AccountName=" + os.environ["LAKE_ACCOUNT"]

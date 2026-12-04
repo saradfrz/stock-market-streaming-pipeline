@@ -7,7 +7,8 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import lab
+import main
+from settings import SYMBOL
 from source import capture
 from session import producer
 from session_launcher import launch
@@ -17,7 +18,7 @@ ORIGIN = instant("2026-12-02T15:00:00Z")
 
 
 def event(second):
-    return {"symbol": "NVDA", "trade": {"t": (ORIGIN + timedelta(seconds=second)).isoformat().replace("+00:00", "Z"),
+    return {"symbol": SYMBOL, "trade": {"t": (ORIGIN + timedelta(seconds=second)).isoformat().replace("+00:00", "Z"),
             "i": second + 1, "x": "V", "p": 101.0, "s": 3}}
 
 
@@ -59,7 +60,7 @@ class SessionChecks(unittest.TestCase):
         from unittest.mock import MagicMock
         clock = [0.0]
         control = iter([[{"T":"success","msg":"connected"}], [{"T":"success","msg":"authenticated"}],
-                        [{"T":"subscription","trades":["NVDA"]}]])
+                        [{"T":"subscription","trades":[SYMBOL]}]])
         def recv(timeout):
             message = next(control, None)
             if message is not None:
@@ -88,7 +89,7 @@ class SessionChecks(unittest.TestCase):
                 pod = obj["spec"]["template"]["spec"]
                 self.assertEqual("alpaca-env" in str(pod), mode != "historical")
                 self.assertEqual(len(pod["containers"]), 1 if mode == "download-history" else 2)
-                observe.assert_called_once_with("nvda-session", "abc", mode == "download-history")
+                observe.assert_called_once_with("market-session", "abc", mode == "download-history")
 
 class IntervalExportChecks(unittest.TestCase):
     def test_csv_membership_duplicate_replay_and_header_only_interval(self):
