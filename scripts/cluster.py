@@ -53,6 +53,15 @@ def apply(obj):
     kube("apply", "--server-side", "--field-manager=nvda-lab", "-f", "-", data=json.dumps(obj))
 
 
+def alpaca_credentials():
+    env = ROOT / ".env"
+    if env.is_file():
+        apply(json.loads(kube("create", "secret", "generic", "alpaca-env",
+            "--from-file=.env=" + str(env), "--dry-run=client", "-o", "json")))
+    else:
+        kube("get", "secret", "alpaca-env", "-o", "name")
+
+
 def lake():
     account = az("storage", "account", "list", "-g", GROUP, "--query",
                  "[?tags.project=='stock-market-streaming-pipeline'].name")
@@ -90,12 +99,10 @@ def bootstrap():
     apply({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": NS}})
     apply({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "lake-access"},
            "data": {k: base64.b64encode(v.encode()).decode() for k, v in lake().items()}})
-    kube("apply", "-f", str(ROOT / "workloads/kafka.yaml"))
-    kube("rollout", "status", "statefulset/kafka", "--timeout=8m")
+    bundle()
     kube("exec", "kafka-0", "--", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server",
          "localhost:9092", "--create", "--if-not-exists", "--topic", "nvda.trades",
          "--partitions", "1", "--replication-factor", "1")
-    bundle()
 
 
 def ready():
@@ -117,9 +124,9 @@ def ready():
                 and bool(kube("get", "cm", "nvda-release", "--ignore-not-found", "-o", "name")))
 
 
-def job_spec(layer, args, version):
+def job_spec(layer, args, version, module="source.publish", needs_api=False):
     producer = layer == "producer"
-    live = producer and args[0] == "live"
+    live = producer and (needs_api or args[:1] == ["live"])
     volumes = [{"name": "code", "configMap": {"name": version}}]
     mounts = [{"name": "code", "mountPath": "/app", "readOnly": True}]
     if live:
@@ -127,7 +134,7 @@ def job_spec(layer, args, version):
         mounts.append({"name": "credentials", "mountPath": "/run/alpaca", "readOnly": True})
     if producer:
         image = "python:3.12.10-slim"
-        command = ["/bin/sh", "-ec", 'pip install --disable-pip-version-check -qr /app/requirements.txt && exec python -um source.publish "$@"', "publish", *args]
+        command = ["/bin/sh", "-ec", 'pip install --disable-pip-version-check -qr /app/requirements.txt && exec python -um "$@"', "python", module, *args]
     else:
         image = "apache/spark:3.5.3-scala2.12-java17-python3-ubuntu"
         command = ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "2g",

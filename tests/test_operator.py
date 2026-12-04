@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,7 +31,9 @@ class Blob:
 class OperatorChecks(unittest.TestCase):
     def test_backup_rebuild_restore(self):
         storage = Blob()
-        with tempfile.TemporaryDirectory() as tmp, patch.object(archive, "bucket", return_value=storage):
+        sdk_errors = SimpleNamespace(ResourceExistsError=FileExistsError)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(archive, "bucket", return_value=storage), \
+                patch.dict("sys.modules", {"azure.core.exceptions": sdk_errors}):
             root = Path(tmp)
             events = [b'{"symbol":"NVDA","trade":{"i":1}}', b'{"symbol":"NVDA","trade":{"i":2}}']
             name = archive.save(iter(events), root)
@@ -86,6 +89,16 @@ class OperatorChecks(unittest.TestCase):
     def test_shared_watcher_is_retained(self):
         watcher = lab.watcher
         group = [{"type": "Microsoft.Network/networkWatchers", "location": "eastus", "id": "watcher"}]
-        with tempfile.TemporaryDirectory() as tmp, patch.object(watcher, "BASELINE", Path(tmp) / "baseline"), patch.object(watcher, "exists", return_value=True), patch.object(watcher, "call", side_effect=[json.dumps(group), '[{"location":"eastus"}]']), patch.object(watcher, "az") as mutate:
-            watcher.cleanup("test", "eastus", True)
+        with patch.object(watcher, "exists", return_value=True), patch.object(watcher, "call", side_effect=[json.dumps(group), '[{"location":"eastus"}]']), patch.object(watcher, "az") as mutate:
+            watcher.cleanup("eastus")
             mutate.assert_not_called()
+
+    def test_watcher_cleanup_requires_no_input(self):
+        watcher = lab.watcher
+        resources = [{"type": "Microsoft.Network/networkWatchers", "location": "eastus", "id": "watcher"}]
+        with patch.object(watcher, "exists", return_value=True), patch.object(
+                watcher, "call", side_effect=[json.dumps(resources), "[]", "[]", "[]", "[]"]), patch.object(
+                watcher, "az") as mutate, patch("builtins.input", side_effect=AssertionError):
+            watcher.cleanup("eastus")
+        self.assertEqual([c.args for c in mutate.call_args_list], [
+            ("resource", "delete", "--ids", "watcher"), ("group", "delete", "-n", "NetworkWatcherRG", "--yes")])

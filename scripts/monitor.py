@@ -1,41 +1,101 @@
-"""Read Kafka records or follow a single layer of the active Spark driver."""
+"""Follow the broker and current job until Kubernetes reports completion."""
 import json
-import shutil
+import os
+import signal
 import subprocess
+import sys
 import time
+
 from scripts import cluster
 
-VIEWS = ("kafka", "bronze", "silver", "gold", "csv")
+VIEWS = ("broker", "kafka", "producer", "spark", "bronze", "silver", "gold", "csv")
+LAYERS = {"bronze", "silver", "gold", "csv"}
+
+
+def log_command(view, pod):
+    base = ["kubectl", "-n", cluster.NS]
+    if view == "kafka":
+        return [*base, "exec", "kafka-0", "--", "/opt/kafka/bin/kafka-console-consumer.sh",
+                "--bootstrap-server", "localhost:9092", "--topic", "nvda.trades", "--property", "print.offset=true"]
+    if view == "broker":
+        return [*base, "logs", "-f", "--tail=15", "kafka-0"]
+    return [*base, "logs", "-f", pod, "-c", "spark" if view in LAYERS else view]
+
+
+def stream(view, pod):
+    command = log_command(view, pod)
+    print(f"[{view}] following {pod if view not in ('broker', 'kafka') else 'kafka-0'}", flush=True)
+    with subprocess.Popen(command, stdout=subprocess.PIPE, encoding="utf-8", errors="replace") as proc:
+        for line in proc.stdout:
+            if view not in LAYERS or f"[{view.upper()}]" in line:
+                print(f"[{view}] {line.rstrip()}", flush=True)
+        return proc.wait()
 
 
 def follow(view):
     with cluster.connected():
-        base = [shutil.which("kubectl") or "kubectl", "-n", cluster.NS]
-        if view == "kafka":
-            subprocess.run([*base, "exec", "kafka-0", "--", "/opt/kafka/bin/kafka-console-consumer.sh",
-                            "--bootstrap-server", "localhost:9092", "--topic", "nvda.trades",
-                            "--property", "print.offset=true", "--property", "print.key=true"], check=True)
-            return
-        print(f"Watching {view}. Waiting for nvda-session and its Spark container...", flush=True)
-        for _ in range(600):
-            name = cluster.kube("get", "pods", "-l", "job-name=nvda-session", "-o",
-                                "jsonpath={.items[*].metadata.name}")
-            if name:
-                names = name.split()
-                pod = names[-1]
-                result = cluster.kube("get", "pod", pod, "--ignore-not-found", "-o", "json")
-                statuses = json.loads(result)["status"].get("containerStatuses", []) if result else []
-                if any(c["name"] == "spark" and ("running" in c["state"] or "terminated" in c["state"])
-                       for c in statuses):
-                    break
+        if stream(view, "job/nvda-session"):
+            raise RuntimeError(f"{view} log stream failed")
+
+
+def observe(job, uid, saving):
+    windows = os.name == "nt" and sys.stdout.isatty()
+    views = ["broker", "producer"] if saving else ["broker", "producer", "spark"]
+    if windows and not saving:
+        views += ["kafka", "bronze", "silver", "gold", "csv"]
+    processes = {}
+    # Each viewer inherits this run's temporary kubeconfig.
+    try:
+        while True:
+            state = json.loads(cluster.kube("get", "job", job, "-o", "json"))
+            if state["metadata"]["uid"] != uid:
+                raise RuntimeError("The active job was replaced")
+            pods = json.loads(cluster.kube("get", "pods", "-l", "controller-uid=" + uid, "-o", "json"))["items"]
+            ready = {"broker", "kafka"}
+            pod_name = ""
+            if pods:
+                pod = pods[0]
+                pod_name = pod["metadata"]["name"]
+                for container in pod.get("status", {}).get("containerStatuses", []):
+                    waiting = container["state"].get("waiting")
+                    if waiting is None:
+                        ready.add(container["name"])
+                    elif waiting.get("reason") not in {"ContainerCreating", "PodInitializing"}:
+                        print(f'{container["name"]}: {waiting}', flush=True)
+            for view in views:
+                if view not in processes and (view in ready or view in LAYERS and "spark" in ready):
+                    args = [sys.executable, "-u", "-m", "scripts.monitor", view, pod_name]
+                    processes[view] = subprocess.Popen(args, cwd=cluster.ROOT,
+                        creationflags=subprocess.CREATE_NEW_CONSOLE if windows else 0, start_new_session=os.name != "nt")
+            conditions = state.get("status", {}).get("conditions", [])
+            done = next((c for c in conditions if c["type"] in {"Failed", "Complete"} and c["status"] == "True"), None)
+            if done:
+                for view, proc in processes.items():
+                    if view not in {"broker", "kafka"}:
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            pass
+                if saving and pod_name and "producer" in ready:
+                    print(cluster.kube("logs", pod_name, "-c", "producer", "--tail=3"), flush=True)
+                if done["type"] == "Failed":
+                    raise RuntimeError(f'{job} failed: {done.get("message", done.get("reason", ""))}')
+                print(f"{job} completed", flush=True)
+                return
             time.sleep(2)
-        else:
-            raise RuntimeError("Timed out waiting for Spark. Check kubectl get pods.")
-        tag = "[" + view.upper() + "]"
-        with subprocess.Popen([*base, "logs", "-f", pod, "-c", "spark"], stdout=subprocess.PIPE,
-                              encoding="utf-8", errors="replace") as proc:
-            for line in proc.stdout:
-                if tag in line:
-                    print(line.rstrip(), flush=True)
-            if proc.wait():
-                raise RuntimeError("Spark log stream ended with an error")
+    finally:
+        for proc in processes.values():
+            if proc.poll() is None:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+        for proc in processes.values():
+            proc.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(stream(*sys.argv[1:]))

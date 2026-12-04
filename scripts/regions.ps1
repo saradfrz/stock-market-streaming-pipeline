@@ -67,7 +67,7 @@ function Select-LabRegion {
     $aks = $provider.resourceTypes | Where-Object resourceType -eq 'managedClusters'
     if (!$aks.locations) { throw 'Could not read AKS regional availability.' }
     $aksLocations = @($aks.locations | ForEach-Object { ($_ -replace ' ', '').ToLowerInvariant() })
-    foreach ($location in @('eastus','westus','chilecentral')) {
+    foreach ($location in (@('eastus','westus','chilecentral') + $aksLocations | Select-Object -Unique)) {
         $issue = Get-RegionIssue $location $size $policies $aksLocations
         if (!$issue) { return $location }
         Write-Host "Skipping ${location}: $issue."

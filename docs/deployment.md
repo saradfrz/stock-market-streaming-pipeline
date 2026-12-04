@@ -4,7 +4,7 @@ The platform has two lifecycles. A local operator reviews Terraform plans and ma
 
 ## 1. Prepare the operator and Azure subscription
 
-Install Python 3.11/3.12, Azure CLI, Terraform 1.9–1.x, kubectl and PowerShell. Use the two login commands in README.md and install the root requirements. The local identity needs rights to read subscription policy, regional quotas and SKU availability, create and remove lab resources, list the lab storage keys and retrieve AKS credentials. Register Microsoft.Compute, Microsoft.Network, Microsoft.ContainerService, Microsoft.ManagedIdentity and Microsoft.Storage if the subscription has not already registered them. The AKS node needs outbound access to the image registries, PyPI, Maven, Alpaca and Azure Storage.
+Install Python 3.11/3.12, Azure CLI, Terraform 1.9–1.x, kubectl and PowerShell. Use the two login commands in the [quick start](../README.md) and install the root requirements. The local identity needs rights to read subscription policy, regional quotas and SKU availability, create and remove lab resources, list the lab storage keys and retrieve AKS credentials. Register Microsoft.Compute, Microsoft.Network, Microsoft.ContainerService, Microsoft.ManagedIdentity and Microsoft.Storage if the subscription has not already registered them. The AKS node needs outbound access to the image registries, PyPI, Maven, Alpaca and Azure Storage.
 
 Terraform keeps its state in `infra/terraform.tfstate`. Preserve that file and your lab settings when moving machines. Never commit Terraform state, credentials or downloaded market history. The launcher checks for existing groups before creating a fresh state. For a clean rebuild, first back up history, destroy from the authoritative clone, then create from that clone.
 
@@ -16,11 +16,11 @@ python main.py create
 python main.py ready
 ~~~
 
-Inspect the Terraform plan before approving. The initial region scan checks East US, West US and Chile Central for policy, AKS availability, VM availability and quota. The supplied node is one Standard_D4s_v4. The Terraform configuration uses the Free AKS control-plane tier, a managed OS disk and Standard LRS storage. The node, disks, networking, storage operations and any traffic may incur charges. A region passing the checks can still run out of capacity.
+Inspect the Terraform plan before approving. The initial region scan starts with East US, West US and Chile Central, then checks other advertised AKS regions for policy, AKS availability, VM availability and quota. The supplied node is one Standard_D4s_v4. The Terraform configuration uses the Free AKS control-plane tier, a managed OS disk and Standard LRS storage. The node, disks, networking, storage operations and any traffic may incur charges. A region passing the checks can still run out of capacity.
 
 Terraform creates the resource group, AKS and its managed node group, and an HNS-enabled account with private `data`, `checkpoints` and `exports` containers. Bootstrap installs the namespace, storage Secret, Kafka StatefulSet and topic, then publishes the first workload revision. `ready` prints true when Azure reports a running, provisioned cluster, a provisioned tagged storage account, and Kubernetes reports the namespace, a ready Kafka replica, storage Secret and release pointer. Authentication and permission failures exit with an error.
 
-To acquire S3 history without provisioning Azure, follow the README's `download-history` instructions. When upgrading an existing platform, run `python main.py deploy` from the updated checkout after readiness is true.
+To publish updated workloads, run `python main.py deploy` from the new checkout once readiness is true.
 
 **Upgrading a running older lab.** Use the original state. Stop the old continuously running writers with `kubectl -n nvda-streaming scale deployment/collector deployment/medallion --replicas=0` using the lab context. Then run `create` to bootstrap this revision. The streams use the unversioned paths listed in the README. If your existing tables are in a versioned directory, those tables and checkpoints are separate from this run. Kafka retention determines how much of the original topic is still replayable. Historical archives are generated from Alpaca by the new capture command.
 
@@ -72,22 +72,20 @@ kubectl -n nvda-streaming get cm nvda-release -o jsonpath='{.data.bundle}'
 python main.py ready
 ~~~
 
-Compare the bundle ID to the one in the Actions log. Use the README’s download-history and historical commands for acceptance. The S3 capture persists across Azure teardown. After Gold succeeds, inspect Storage browser → exports →  silver-version directory. Check ordinary Parquet and CSV and the daily one-minute file in the nvda prefix. In another terminal, `kubectl -n nvda-streaming get jobs -w` shows the individual stages. Spark and producer Job logs are printed at completion.
-
+Run a capture and replay using the [quick start](../README.md). Check the four interval files under the printed run ID and the completed job status.
+    
 For local tests run `python -m unittest discover -s tests`. The Spark test needs Java 17 and `pip install pyspark==3.5.3`; its fixture uses a local stream, checkpoint restart, duplicate trade and out-of-order nanosecond timestamps. The archive test exercises the transfer functions with an in-memory blob substitute.
 
 ## 5. Destroy and check Network Watcher
 
 Pause scheduled writers and let the active session finish. Download history and result files you need. Run `python main.py destroy` from the state-owning checkout. Terraform shows the destruction plan. Destroy removes the account as well as the cluster, including its Kafka disk. Downloaded files in `historical-data/` survive.
 
-Azure can create a subscription-level group named `NetworkWatcherRG` when virtual networking is enabled. Before the first create, the launcher records whether that group or a previous lab already existed. After Terraform succeeds, cleanup checks the group. A new, empty lab-associated group can be removed. If it contains only the lab-region watcher, cleanup checks for remaining regional virtual networks, flow logs and connection monitors, and asks you to type the group name before removing that watcher. It rechecks that the group is empty before deleting it. Shared resources, other regions or a declined confirmation leave the group intact.
+The launcher removes an empty NetworkWatcherRG, or its sole lab-region watcher and group, without a separate prompt. It retains shared groups when other resources, regional virtual networks, flow logs or connection monitors remain. Terraform still prompts for the overall infrastructure destruction plan.
 
-For the existing group from your previous deployment, explicitly include it when destroying. If Terraform was already destroyed, provide the actual former lab region as well.
+If a previous teardown already removed the lab group, supply the original region to retry watcher cleanup. For example:
 
 ~~~powershell
-python main.py destroy --include-existing-watcher
-# Example only when Terraform already has an empty state
-python main.py destroy --include-existing-watcher --watcher-region eastus
+python main.py destroy --watcher-region eastus
 az group exists -n rg-nvda-streaming-lab
 az group exists -n rg-nvda-streaming-lab-nodes
 az group exists -n NetworkWatcherRG

@@ -17,10 +17,16 @@ def session(layer):
     return spark, paths
 
 
-def drain(frame, paths, layer):
+def drain(frame, paths, layer, initialize=False):
     dest = paths["data"] + "/" + layer
-    # Materialize an empty Delta table even when Kafka has no trades yet.
-    frame.sparkSession.createDataFrame([], frame.schema).write.format("delta").mode("ignore").save(dest)
-    (frame.writeStream.format("delta").outputMode("append")
-     .option("checkpointLocation", paths["checkpoints"] + "/" + layer)
-     .trigger(availableNow=True).start(dest).awaitTermination())
+    if initialize:
+        frame.sparkSession.createDataFrame([], frame.schema).write.format("delta").mode("ignore").save(dest)
+    query = (frame.writeStream.format("delta").queryName("session_" + layer).outputMode("append")
+             .option("checkpointLocation", paths["checkpoints"] + "/" + layer)
+             .trigger(availableNow=True).start(dest))
+    query.awaitTermination()
+    for entry in query.recentProgress:
+        print(f"[{layer.upper()}] batch={entry['batchId']} inputRows={entry['numInputRows']} "
+              f"durationMs={entry.get('batchDuration', '-')}", flush=True)
+
+

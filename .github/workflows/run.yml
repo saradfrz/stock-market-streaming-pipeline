@@ -18,4 +18,4 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - uses: azure/setup-kubectl@v4
       - shell: pwsh
-        run: .\scripts\run.ps1 -Mode RunOnly
+        run: python main.py live

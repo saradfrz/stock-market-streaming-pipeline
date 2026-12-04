@@ -6,22 +6,13 @@ import time
 from session import INTERVALS
 from pathlib import Path
 from pyspark.sql import functions as F
+from bronze.build import kafka_rows
+from common import drain
 from silver.build import KEY, clean
 from gold.minutes import bars
 from gold.build import build as refresh_gold
 
 STATUS = Path("/session-status")
-
-
-def drain(frame, paths, layer):
-    dest = paths["data"] + "/" + layer
-    query = (frame.writeStream.format("delta").queryName("session_" + layer).outputMode("append")
-             .option("checkpointLocation", paths["checkpoints"] + "/" + layer)
-             .trigger(availableNow=True).start(dest))
-    query.awaitTermination()
-    for entry in query.recentProgress:
-        print(f"[{layer.upper()}] batch={entry['batchId']} inputRows={entry['numInputRows']} "
-              f"durationMs={entry.get('batchDuration', '-')}", flush=True)
 
 
 def interval_bars(raw, trades, run_id, index):
@@ -63,12 +54,7 @@ def write_csv(frame, blob):
 
 
 def build(spark, paths):
-    records = (spark.readStream.format("kafka").option("kafka.bootstrap.servers", "kafka:9092")
-               .option("subscribe", "nvda.trades").option("startingOffsets", "earliest")
-               .option("maxOffsetsPerTrigger", "50000").load())
-    rows = records.select("topic", "partition", "offset", F.col("timestamp").alias("kafka_timestamp"),
-                          F.col("key").cast("string").alias("kafka_key"),
-                          F.col("value").cast("string").alias("payload"))
+    rows = kafka_rows(spark)
     # Initialize both sinks even during a quiet live session.
     spark.createDataFrame([], rows.schema).write.format("delta").mode("ignore").save(paths["data"] + "/bronze")
     raw = spark.readStream.format("delta").load(paths["data"] + "/bronze")

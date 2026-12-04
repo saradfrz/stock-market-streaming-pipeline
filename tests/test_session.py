@@ -3,13 +3,12 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import lab
-import history_s3
+from source import capture
 from session import producer
 from session_launcher import launch
 from source.feed import instant
@@ -23,32 +22,29 @@ def event(second):
 
 
 class SessionChecks(unittest.TestCase):
-    def test_s3_download_and_paced_playback(self):
+    def test_capture_and_paced_playback(self):
         events = [event(t) for t in (0, 179, 180, 540, 719)]
-        response = Mock()
-        with patch("boto3.client") as aws, patch.object(history_s3.feed, "events",
-                return_value=[json.dumps(e).encode() for e in events]):
-            def save(**kw):
-                self.assertEqual(kw["Bucket"], "lab")
-                response.content = kw["Body"].read()
-            aws.return_value.put_object.side_effect = save
-            history_s3.save("s3://lab/archive", ORIGIN)
-            history_s3.read_url("s3://lab/archive", ORIGIN)
-            key = aws.return_value.put_object.call_args.kwargs["Key"]
-            self.assertEqual(aws.return_value.head_object.call_args.kwargs["Key"], key)
-        self.assertEqual(gzip.decompress(response.content).count(b"\n"), 5)
+        container = Mock()
+        blob = container.get_blob_client.return_value
+        stored = {}
+        def save(stream, metadata, overwrite):
+            stored["body"] = stream.read()
+            blob.get_blob_properties.return_value.metadata = metadata
+        blob.upload_blob.side_effect = save
+        blob.download_blob.return_value.readinto.side_effect = lambda out: out.write(stored["body"])
+        container.list_blobs.return_value = [type("Blob", (), {"name": capture.PREFIX + ORIGIN.strftime(capture.FILENAME)})()]
+        with patch.object(capture.archive, "bucket", return_value=container), patch.object(
+                capture.feed, "events", return_value=[json.dumps(e).encode() for e in events]) as feed:
+            capture.save(ORIGIN + timedelta(minutes=12))
+            feed.assert_called_once_with(ORIGIN, ORIGIN + timedelta(minutes=12))
+            self.assertEqual(gzip.decompress(stored["body"]).count(b"\n"), 5)
         clock = [0]
         intervals = []
         def emit(events):
             intervals.append([json.loads(e) for e in events])
-        @contextmanager
-        def get(*args, **kwargs):
-            response.status_code = 200
-            response.iter_content.return_value = [response.content]
-            yield response
         with tempfile.TemporaryDirectory() as tmp, patch.object(producer, "STATUS", Path(tmp)), \
-                patch("requests.get", get), patch.object(Path, "read_text", return_value="https://bucket.test/object"), \
-                patch.dict(os.environ, SESSION_MODE="historical", SESSION_ID="test", SESSION_START=ORIGIN.isoformat()), \
+                patch.object(capture.archive, "bucket", return_value=container), \
+                patch.dict(os.environ, SESSION_MODE="historical", SESSION_ID="test"), \
                 patch.object(producer, "publish", emit), patch.object(producer.time, "monotonic", side_effect=lambda: clock[0]), \
                 patch.object(producer, "wait_until", side_effect=lambda t: clock.__setitem__(0,t)):
             (Path(tmp) / "ready").touch()
@@ -83,22 +79,16 @@ class SessionChecks(unittest.TestCase):
         self.assertEqual(batches, [[], [], [], []])
         self.assertEqual(clock[0], 720)
 
-    def test_historical_job_scopes_s3_secret_to_producer(self):
-        import base64
-        from scripts import cluster
-        specs = {"bronze": cluster.job_spec("bronze", [], "v"),
-                 "replay": cluster.job_spec("producer", ["replay", "x"], "v")}
-        encoded = base64.b64encode(json.dumps(specs).encode()).decode()
-        with patch.object(cluster, "kube", side_effect=["", "v", encoded, '{"metadata":{"uid":"abc"}}', ""]) as kube, \
-                patch.object(cluster, "apply") as apply:
-            launch("historical", ORIGIN, "private-link")
-        job = json.loads(kube.call_args_list[3].kwargs["data"])
-        self.assertNotIn("private-link", json.dumps(job))
-        self.assertNotIn("alpaca-env", json.dumps(job))
-        spark, source = job["spec"]["template"]["spec"]["containers"]
-        self.assertNotIn("/run/history", str(spark))
-        self.assertIn("/run/history", str(source))
-        self.assertEqual(apply.call_args.args[0]["metadata"]["ownerReferences"][0]["uid"], "abc")
+    def test_session_job_shapes(self):
+        from scripts import cluster, monitor
+        for mode in ("live", "historical", "download-history"):
+            with self.subTest(mode=mode), patch.object(cluster, "kube", return_value='{"metadata":{"uid":"abc"}}') as kube, patch.object(monitor, "observe") as observe, patch("session_launcher.clear_finished"):
+                launch(mode, ORIGIN)
+                obj = json.loads(kube.call_args.kwargs["data"])
+                pod = obj["spec"]["template"]["spec"]
+                self.assertEqual("alpaca-env" in str(pod), mode != "historical")
+                self.assertEqual(len(pod["containers"]), 1 if mode == "download-history" else 2)
+                observe.assert_called_once_with("nvda-session", "abc", mode == "download-history")
 
 class IntervalExportChecks(unittest.TestCase):
     def test_csv_membership_duplicate_replay_and_header_only_interval(self):

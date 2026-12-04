@@ -1,188 +1,93 @@
-# NVDA streaming lab
+# NVDA streaming on Azure
 
-Watch NVDA trades move through Kafka and Spark on Azure Kubernetes Service (AKS). The two streaming modes use the same Bronze, Silver and Gold tables and write one CSV for each three-minute interval.
+Run a 12-minute NVDA trading session on Azure Kubernetes Service (AKS). A Python producer sends Alpaca IEX trades to Kafka. Spark reads Kafka, builds Bronze, Silver and Gold Delta tables, and exports one CSV per three-minute interval.
 
-| Mode | Input | Result |
+| Mode | PowerShell command | What happens |
 | --- | --- | --- |
-| `download-history` | Historical NVDA trades from the Alpaca IEX REST API | A gzip-compressed JSON Lines object in your Amazon S3 bucket for a specific 12-minute UTC interval. Run this once per interval, even with AKS offline. |
-| `historical` | That S3 object | A producer publishes trades to Kafka at their recorded pace, including quiet periods. Works after market hours. |
-| `live` | New NVDA trade messages on the Alpaca IEX WebSocket | A producer forwards incoming trades to Kafka for 12 minutes. Outside a trading session, the run may have no trades. |
+| Manage the platform | `python main.py create` or `python main.py destroy` | Provision or remove the Azure lab. |
+| Run live | `python main.py live` | Subscribe to new NVDA trades over the Alpaca WebSocket for 12 minutes. |
+| Save history | `python main.py download-history` | Fetch trades from the 12 minutes immediately before the command starts and save a compressed JSON Lines file in Azure Blob Storage. |
+| Run historical | `python main.py historical` | Read the latest saved window from Azure and publish its trades to Kafka at their original pace. Works after market hours. |
 
-**Where the files go.** S3 holds the replay input. Azure Storage holds Delta tables, Spark checkpoints, and CSV results. Use your existing repository and state-owning checkout for all three modes.
+## 1. Open the project
 
-### Update an existing lab
+Extract the ZIP into its own folder. Open PowerShell in the folder containing `main.py`. Install Python 3.11 or 3.12, Azure CLI, kubectl and Terraform 1.9 or later in the 1.x series. Open a new PowerShell window after installing tools and verify them.
 
-Use the same checkout that owns the Terraform state. Apply the project files at the repository root, retain your local `.env`, `.venv`, and `infra/terraform.tfstate`, and finish any job already writing the shared checkpoints. From the project root in PowerShell, activate your virtual environment, verify the Azure subscription, then update the operator dependencies and workloads.
-
-~~~powershell
-.\.venv\Scripts\Activate.ps1
-az account show --query name -o tsv
-$env:ARM_SUBSCRIPTION_ID = az account show --query id -o tsv
-python -m pip install -r requirements.txt
-python main.py ready
-~~~
-
-If readiness is true, run `python main.py deploy` and continue at step 4. For a new installation, start below.
-
-## 1. Prepare your computer and accounts
-
-You’ll need an Azure subscription where you can create a resource group, an AKS cluster, and a storage account. For live mode or history download, you’ll also need an Alpaca account with IEX data access. Historical playback only needs an existing capture in S3. The Azure lab provisions a virtual machine, disk, networking, and storage that can incur charges until you remove them in the cleanup step.
-
-Install Python 3.11 or 3.12, Azure CLI, Terraform 1.9 or later in the 1.x series, and kubectl. Open a new Windows PowerShell terminal after installation. Check that each command prints a version.
-
-~~~powershell
+```powershell
 python --version
 az version
-terraform version
 kubectl version --client
-~~~
-
-Get the project from this GitHub repository using **Code → Download ZIP** and extract it, or open your existing clone. In File Explorer, open the folder containing `main.py`, `requirements.txt`, and `infra`. Type `powershell` in the address bar and press Enter. Use this window as **Terminal A**.
-
-~~~powershell
+terraform version
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python main.py --help
-~~~
+```
 
-The last command should list actions including `historical`, `live`, and `download-history`. If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of `python` for the remaining commands, including the dependency install.
+If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of `python` for the install and subsequent commands.
 
-## 2. Connect Azure and configure the data feed
+## 2. Connect your accounts
 
-In Terminal A, sign in and list the subscriptions available to your account.
+Use an Azure subscription where you can provision AKS, networking and storage. Sign in and check the subscription name. If needed, select the right subscription with `az account set --subscription "YOUR-SUBSCRIPTION-ID"` before setting the variable.
 
-~~~powershell
+```powershell
 az login --use-device-code
-az account list --query "[].{Name:name,ID:id}" --output table
-~~~
-
-Copy the ID of the subscription you want to use. Replace the placeholder below. Check the displayed name before continuing. Repeat the environment-variable assignment whenever you open a new terminal to run the lab launcher.
-
-~~~powershell
-az account set --subscription "YOUR-SUBSCRIPTION-ID"
-$env:ARM_SUBSCRIPTION_ID = az account show --query id -o tsv
 az account show --query name -o tsv
-~~~
+$env:ARM_SUBSCRIPTION_ID = az account show --query id -o tsv
+```
 
-Create the local credentials file and open it in Notepad.
+For a first installation, create your local Alpaca credentials file.
 
-~~~powershell
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```powershell
+Copy-Item .env.example .env
 notepad .env
-~~~
+```
 
-Paste your Alpaca values after the equals signs for `ALPACA_API_KEY` and `ALPACA_API_SECRET`. Save and close the file. Keep it on your machine and out of Git. The launcher supplies these credentials to the producer.
+Fill in `ALPACA_API_KEY` and `ALPACA_API_SECRET` with your Alpaca market data credentials and save. Live and download-history use these credentials. Historical replay only needs a previously saved Azure capture.
 
-## 3. Create the Azure lab
+## 3. Create the platform
 
-For an existing, ready lab, run `python main.py deploy` to install the updated workloads and continue to step 4. For a new lab, run these commands in Terminal A, one at a time. The plan previews the resources. During creation, review the Terraform prompt and type `yes` to proceed.
-
-~~~powershell
-python main.py plan
+```powershell
 python main.py create
 python main.py ready
-~~~
+```
 
-Continue when `ready` prints **true**. At this point Kafka is running, the trade topic exists, and the processing code is installed. Keep this project folder, including `infra/terraform.tfstate`. Terraform uses that file to remove the resources later.
+Review Terraform's plan and enter `yes` to apply it. Wait for `ready` to print `true`. Keep the generated `infra/terraform.tfstate` in this checkout for cleanup. For an existing cluster, follow the [deployment and upgrade guide](docs/deployment.md) using the checkout that owns its state.
 
-If setup reports an unregistered Azure provider, register the provider named in the error under **Subscriptions → your subscription → Resource providers**, then rerun the failed command. If Azure reports a quota or region restriction, see [deployment and regional requirements](deploy.md).
+## 4. Run a session
 
-## 4. Choose your input
+To try the complete historical path, run these commands in order in the same PowerShell window. Wait for the first command to finish.
 
-**For historical mode**, use an existing private Amazon S3 bucket. Configure the AWS CLI or SDK on your machine with a profile that has object write and read access to the chosen prefix. For example, with a configured AWS CLI profile, replace the values below and run in Terminal A. Select the actual region of your bucket.
+```powershell
+python main.py download-history
+python main.py historical
+```
 
-~~~powershell
-$env:AWS_PROFILE = "your-profile"
-$env:AWS_DEFAULT_REGION = "your-bucket-region"
-$s3 = "s3://your-bucket/nvda-history"
-$start = "2026-12-02T15:00:00Z"
-python main.py download-history --s3 $s3 --start $start
-~~~
+Capture fixes the UTC end time before the pod starts. The blob covers the half-open interval from 12 minutes before that time up to the end time. A quiet window saves zero trades and replays as four empty intervals. To see populated output outside trading hours, replay an earlier populated capture by filename, for example `python main.py historical --capture 20261202T150000000000Z.jsonl.gz`. Use a filename that exists in your storage account.
 
-Wait for `Stored ... trades in s3://...`. Each line of the compressed object contains a JSON object with a symbol and trade. The example captures 15:00 through 15:12 UTC, excluding the endpoint. Choose a fully elapsed trading interval that your account can access. Use the same prefix and start for playback. AKS reads the object using a temporary signed GET URL. Keep the bucket private. The producer needs outbound access to S3.
+For incoming trades, run this command during an active IEX session.
 
-**For live mode**, complete the Alpaca credentials in step 2 and choose an active US trading session. Live mode needs no AWS credentials or history capture. A feed disconnect or authentication failure fails the session visibly.
-
-## 5. Open the Kafka terminal
-
-In Terminal A, from the project root, run the following PowerShell commands. A separate console will display Kafka offsets, keys, and JSON records as they arrive. Leave it open.
-
-~~~powershell
-$python = (Resolve-Path .\.venv\Scripts\python.exe).Path
-Start-Process -FilePath $python -ArgumentList 'main.py','watch','kafka' -WorkingDirectory $PWD.Path
-~~~
-
-Wait for the consumer to connect. A quiet topic leaves the console blank. Close any old scheduled writers before starting a session because Bronze and Silver share persistent checkpoints.
-
-## 6. Start one 12-minute session
-
-Choose **one** command in Terminal A.
-
-~~~powershell
-# Replay the capture from step 4
-python main.py historical --s3 $s3 --start $start
-~~~
-
-~~~powershell
-# Or receive new market trades
+```powershell
 python main.py live
-~~~
+```
 
-The launcher prints a unique run ID and CSV folder. It automatically retires a finished session on the next launch. If a session is active, wait for it to finish. Each run has four input intervals. The 12-minute clock starts after Spark is ready and the producer has opened its source. Provisioning, connection setup, Kafka acknowledgments, final Spark processing, and file upload can extend elapsed wall time.
+Interactive Windows runs automatically open a broker-log window and a producer-log window. Streaming runs also open windows for Kafka records, the full Spark log, Bronze, Silver, Gold and CSV output. These last four views filter logs from the same Spark container. On Linux or in redirected output, the launcher streams the active containers into the current terminal with labels. Leave the launcher running through job completion. For diagnostics after the windows close, see [monitoring and reruns](docs/orchestration.md).
 
-## 7. Watch Bronze, Silver, Gold, and CSVs in separate terminals
+## 5. Find your data and clean up
 
-Immediately after the launch command returns, paste this block in Terminal A. It opens four more consoles. They read messages from the beginning of the current Spark job log and follow new ones. Kafka continues running in its own console.
+In Azure portal, open **Resource groups → rg-nvda-streaming-lab → the storage account → Storage browser → Blob containers**.
 
-~~~powershell
-foreach ($view in 'bronze','silver','gold','csv') {
-    Start-Process -FilePath $python -ArgumentList 'main.py','watch',$view -WorkingDirectory $PWD.Path
-}
-~~~
-
-| Terminal | What to look for |
+| Container and path | Contents |
 | --- | --- |
-| Kafka | A trade payload carrying the session run ID and interval number, alongside its topic offset. |
-| Bronze | `[BRONZE]` with Spark batch ID, input rows and processing time after a micro-batch completes. Bronze retains the raw Kafka payload and offset. |
-| Silver | `[SILVER]` with batch progress. Spark parses, validates and deduplicates trades. Input rows can include duplicates that produce no new Silver records. |
-| Gold | `[GOLD]` when a three-minute input interval closes and its trades reach Silver. Spark refreshes the rolling ten-trade calculation, or reports that the current Silver version is already exported. |
-| CSV | `[CSV]` after a successful upload, with the interval number, number of one-minute bars, and exact Azure blob path. |
+| `exports/history/windows/` | One compressed capture per requested window. The filename records its UTC start. |
+| `data/bronze`, `data/silver`, `data/gold` | Kafka records, validated and deduplicated trades, and rolling ten-trade results. |
+| `exports/nvda/runs/<run-id>/` | Four files named `interval-01.csv` through `interval-04.csv`. Each contains one-minute price bars for its interval. |
 
-Spark drains bounded snapshots of Kafka into Bronze, then Bronze into Silver, repeatedly throughout the session. It starts a fresh drain after the producer confirms Kafka delivery at each boundary. This lets the final export catch the end of the interval. Watchers are read-only. You can also run a watcher directly in an existing terminal, for example `python main.py watch gold`.
+The launcher prints the run ID. The input intervals close after 3, 6, 9 and 12 minutes. Files appear after Spark finishes processing each interval and uploads it. A header-only CSV means that interval had no qualifying trades.
 
-### Find the four files
+Download any captures or results you want to keep. From the checkout containing the original Terraform state, run:
 
-Open **Azure portal → Resource groups → rg-nvda-streaming-lab → the storage account → Storage browser → Blob containers → exports → nvda → runs → your run ID**.
-
-| Input closes at | File | Input covered |
-| --- | --- | --- |
-| 3 minutes | `interval-01.csv` | Minutes 0–3 |
-| 6 minutes | `interval-02.csv` | Minutes 3–6 |
-| 9 minutes | `interval-03.csv` | Minutes 6–9 |
-| 12 minutes | `interval-04.csv` | Minutes 9–12 |
-
-Each file is a separate extract for its interval. Download it as soon as its path appears. The columns are symbol, UTC minute, open, high, low, close, trade count, share volume, and volume-weighted average price (VWAP). Live trades belong to the interval when the producer receives them. Within each extract they are grouped by trade event minute. Historical trades retain their original timestamps. An empty interval produces a header-only file. Replaying the same trades produces a new run folder even if Silver already contains them.
-
-The timestamps above are input boundaries. CSV visibility follows the Spark drain, Gold refresh, and Azure upload. A slow cluster can publish files later. In addition to these four files, the lab maintains its existing daily and Silver-version exports.
-
-### Check a quiet or failed run
-
-~~~powershell
-az aks get-credentials -g rg-nvda-streaming-lab -n aks-nvda-lab --overwrite-existing
-kubectl -n nvda-streaming get job nvda-session
-kubectl -n nvda-streaming logs job/nvda-session -c producer --tail=30
-kubectl -n nvda-streaming logs job/nvda-session -c spark --tail=50
-~~~
-
-For a missing S3 object, check the bucket, prefix and exact start timestamp in both commands. For a quiet live feed, check the producer for subscription errors and confirm you chose an active session. A failed job can leave some completed intervals in Azure. Inspect its logs before starting a new run. Check for four CSV paths and a completed Kubernetes job for a full run.
-
-## 8. Clean up
-
-Close the monitor windows and download any CSVs you want to keep. Wait for the active job to finish. From the checkout containing the original Terraform state, run:
-
-~~~powershell
+```powershell
 python main.py destroy
-~~~
+```
 
-Review the plan before approving it. This removes the lab's Azure storage and cluster. Your separately managed S3 bucket retains the raw historical captures. See [deployment and cleanup](deploy.md) for Azure region, permission, and state-file details.
+This removes the lab storage, cluster and node resources after you approve the Terraform plan. The subsequent `NetworkWatcherRG` cleanup runs without a second prompt and prints the reason if shared monitoring resources remain.

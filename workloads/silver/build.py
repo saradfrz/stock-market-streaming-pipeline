@@ -25,4 +25,4 @@ def clean(raw):
 
 
 def build(spark, paths):
-    drain(clean(spark.readStream.format("delta").load(paths["data"] + "/bronze")), paths, "silver")
+    drain(clean(spark.readStream.format("delta").load(paths["data"] + "/bronze")), paths, "silver", initialize=True)

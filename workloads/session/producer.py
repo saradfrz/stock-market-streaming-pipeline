@@ -1,4 +1,4 @@
-"""Publish paced S3 history or incoming IEX WebSocket events to Kafka."""
+"""Publish paced Azure history or incoming IEX WebSocket events to Kafka."""
 import gzip
 import json
 import os
@@ -23,17 +23,10 @@ def wait_until(deadline):
 
 @contextmanager
 def historical():
-    import requests
-    origin = instant(os.environ["SESSION_START"])
+    from source.capture import open_capture
+    blob, origin = open_capture(os.environ.get("CAPTURE_NAME"))
     with tempfile.TemporaryFile() as file:
-        try:
-            with requests.get(Path("/run/history/url").read_text(), stream=True, timeout=(10, 60)) as response:
-                if response.status_code != 200:
-                    raise RuntimeError(f"S3 GET returned HTTP {response.status_code}")
-                for chunk in response.iter_content(65536):
-                    file.write(chunk)
-        except requests.RequestException:
-            raise RuntimeError("Could not download the signed S3 object") from None
+        blob.download_blob().readinto(file)
         file.seek(0)
         with gzip.GzipFile(fileobj=file) as stream:
             def timed():
@@ -42,7 +35,7 @@ def historical():
                     event = json.loads(line)
                     offset = (instant(event["trade"]["t"]) - origin).total_seconds()
                     if event["symbol"] != "NVDA" or not previous <= offset < INTERVAL_SECONDS * INTERVALS:
-                        raise ValueError("Unsorted or out-of-window S3 capture")
+                        raise ValueError("Unsorted or out-of-window Azure capture")
                     previous = offset
                     yield offset, event
 
@@ -81,6 +74,7 @@ def live():
         first = messages(ws.recv(timeout=10))
         if not any(e.get("T") == "subscription" and "NVDA" in e["trades"] for e in first):
             raise RuntimeError("Alpaca did not acknowledge the NVDA subscription")
+        print("Subscribed to live NVDA trades on IEX", flush=True)
         pending = first
         def read(end, clock):
             nonlocal pending

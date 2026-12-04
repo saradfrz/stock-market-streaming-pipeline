@@ -1,19 +1,16 @@
 """Operator entry point. Infrastructure actions are explicit and interactive."""
 import argparse
-import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "workloads")]
-import cluster
-import watcher
+sys.path.insert(0, str(ROOT / "workloads"))
+from scripts import cluster, watcher
 from source import archive, feed
 
 LOCAL = ROOT / "historical-data"
@@ -26,14 +23,12 @@ def parse():
     for name in ("create", "create-storage", "plan", "deploy", "ready"):
         commands.add_parser(name)
     commands.add_parser("live", help="Run a twelve-minute real-time IEX session")
-    for mode in ("historical", "download-history"):
-        mode_parser = commands.add_parser(mode)
-        mode_parser.add_argument("--s3", required=True, help="s3://bucket/optional-prefix")
-        mode_parser.add_argument("--start", required=True, type=feed.instant, help="UTC capture start")
+    commands.add_parser("download-history", help="Save the preceding twelve minutes to Azure")
+    historical = commands.add_parser("historical", help="Replay a saved Azure window through Kafka")
+    historical.add_argument("--capture", help="Saved window filename (default: latest in Azure)")
     from scripts.monitor import VIEWS
     commands.add_parser("watch").add_argument("view", choices=VIEWS)
     destroy = commands.add_parser("destroy")
-    destroy.add_argument("--include-existing-watcher", action="store_true")
     destroy.add_argument("--watcher-region", help="Original lab region when Terraform state is empty")
     maintenance = commands.add_parser("maintenance", help="Run a legacy archive or individual stage")
     utilities = maintenance.add_subparsers(dest="utility", required=True)
@@ -82,21 +77,17 @@ def history(args):
 
 def execute(args):
     action = args.action
-    if action == "download-history":
-        import history_s3
-        return history_s3.save(args.s3, args.start)
+    end = datetime.now(timezone.utc)
     if action == "watch":
         from scripts.monitor import follow
         return follow(args.view)
     subscription = os.environ.get("ARM_SUBSCRIPTION_ID")
     if not subscription or cluster.az("account", "show", "--query", "id") != subscription:
         raise RuntimeError("Set ARM_SUBSCRIPTION_ID to the active subscription as shown in README.md.")
-    if action in {"historical", "live"}:
+    if action in {"historical", "live", "download-history"}:
         from session_launcher import launch
-        from history_s3 import read_url
-        url = read_url(args.s3, args.start) if action == "historical" else None
         with cluster.connected():
-            return launch(action, getattr(args, "start", None), url)
+            return launch(action, end, getattr(args, "capture", None))
     if action == "plan":
         return infra("plan")
     if action == "destroy":
@@ -105,7 +96,7 @@ def execute(args):
             region = cluster.az("group", "show", "-n", cluster.GROUP, "--query", "location")
         infra("destroy")
         if region:
-            watcher.cleanup(subscription, region, args.include_existing_watcher)
+            watcher.cleanup(region)
         elif watcher.exists():
             print("NetworkWatcherRG remains. Rerun destroy with --watcher-region ORIGINAL_REGION.")
         return
@@ -115,7 +106,6 @@ def execute(args):
         print("true" if cluster.ready() else "false")
         return
     if action in {"create", "create-storage"}:
-        watcher.snapshot(subscription)
         infra("storage" if action == "create-storage" else "apply")
         if action == "create-storage":
             return
@@ -126,13 +116,7 @@ def execute(args):
             return cluster.bundle()
         version = cluster.kube("get", "cm", "nvda-release", "-o", "jsonpath={.data.bundle}")
         if action == "ingest":
-            env = ROOT / ".env"
-            if env.exists():
-                secret = json.loads(cluster.kube("create", "secret", "generic", "alpaca-env",
-                                                  "--from-file=.env=" + str(env), "--dry-run=client", "-o", "json"))
-                cluster.apply(secret)
-            else:
-                cluster.kube("get", "secret", "alpaca-env", "-o", "name")
+            cluster.alpaca_credentials()
             now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
             cluster.run_job("producer", ["live", now.isoformat()], version)
         elif action in {"replay", "publish"}:
