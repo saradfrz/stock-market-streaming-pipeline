@@ -78,6 +78,8 @@ python main.py historical
 
 Capture fixes the UTC end time before the pod starts. The blob covers the half-open interval from 12 minutes before that time up to the end time. A quiet window saves zero trades and replays as four empty intervals. To see populated output outside trading hours, replay an earlier populated capture by filename, for example `python main.py historical --capture 20261202T150000000000Z.jsonl.gz`. Use a filename that exists in your storage account.
 
+20261204T203242483743Z.jsonl.gz
+
 For incoming trades, run this command during an active IEX session.
 
 ```powershell
@@ -92,28 +94,85 @@ Keep the pipeline running in the first PowerShell window. In a **second window**
 
 ### First-time setup
 
-1. Open the included `stock-market-bi` folder in File Explorer. Type `powershell` in the address bar and press Enter. Keep this folder inside the project so its reader can load the root `config.json`.
-2. Install Node.js **22.12 or later** with npm. If you just installed it, reopen the terminal in the same folder. Your Azure CLI user needs read access to the blobs in the project’s `data` container. **Storage Blob Data Reader** is sufficient for the data reads.
-3. Check the tools and install the dashboard dependencies once:
+Install Node.js 22.12 or later with npm. Open the project's `stock-market-bi` folder in File Explorer, type `powershell` in the address bar and press Enter. This opens the terminal beside the dashboard's `package.json`. Keep the dashboard folder inside the project so it can read `../config.json`.
 
 ```powershell
-node --version
-npm.cmd --version
-npm.cmd ci
+& {
+    if (!(Test-Path .\package.json) -or !(Test-Path ..\config.json)) {
+        throw "Open PowerShell inside the project's stock-market-bi folder."
+    }
+    $env:Path = "$env:ProgramFiles\nodejs;$env:Path"
+    node --version
+    npm.cmd --version
+    if (Test-Path .\package-lock.json) {
+        npm.cmd ci
+    } else {
+        npm.cmd install
+    }
+    if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed. Check the npm output above." }
+}
+```
+
+### Connect this terminal to the project storage
+
+Run this block in the dashboard terminal each time you open a new window. Check the displayed subscription against the one used for `python main.py create`. To switch subscriptions, run `az account set --subscription "YOUR-SUBSCRIPTION-ID"` and repeat the block.
+
+```powershell
+& {
+    $env:MARKET_STORAGE_ACCOUNT = $null
+    az account show --query "{Subscription:name, ID:id}" -o table
+    if ($LASTEXITCODE -ne 0) { throw "Run az login --use-device-code and repeat this block." }
+    $env:ARM_SUBSCRIPTION_ID = az account show --query id -o tsv
+    if ($LASTEXITCODE -ne 0 -or !$env:ARM_SUBSCRIPTION_ID) { throw "Could not identify the subscription." }
+
+    $names = @(az storage account list -g rg-market-streaming --query "[].name" -o tsv)
+    if ($LASTEXITCODE -ne 0) { throw "Check the Azure CLI error above and the selected subscription." }
+    if ($names.Count -eq 0) { throw "No storage account found in rg-market-streaming. Check the deployment and subscription." }
+
+    $selected = $names[0]
+    if ($names.Count -gt 1) {
+        $names
+        $selected = Read-Host "Enter the pipeline storage account name from the list"
+        if ($selected -notin $names) { throw "The selected account is not in rg-market-streaming." }
+    }
+    $env:MARKET_STORAGE_ACCOUNT = $selected
+    Write-Host "Dashboard storage account: $env:MARKET_STORAGE_ACCOUNT"
+}
+```
+
+### Verify read access
+
+Run this command in the same window. A blob name or an empty list (`[]`) means the signed-in Azure CLI user can list the container. Continue to **Start the dashboard**.
+
+```powershell
+az storage blob list --account-name $env:MARKET_STORAGE_ACCOUNT --container-name data --auth-mode login --num-results 1 --query "[].name" -o json
+```
+
+If Azure reports `AuthorizationPermissionMismatch` and your user needs read access, run the block below once for this account and container. It grants **Storage Blob Data Reader** to the signed-in user. If Azure denies the role assignment, ask an administrator who can assign roles to grant your user that role on the same container. After the grant propagates, repeat the read check above.
+
+```powershell
+& {
+    if (!$env:MARKET_STORAGE_ACCOUNT) { throw "Run the storage connection block in this window first." }
+    $storageId = az storage account show --name $env:MARKET_STORAGE_ACCOUNT --resource-group rg-market-streaming --query id -o tsv
+    if ($LASTEXITCODE -ne 0 -or !$storageId) { throw "Could not resolve the storage account ID." }
+
+    $userId = az ad signed-in-user show --query id -o tsv
+    if ($LASTEXITCODE -ne 0 -or !$userId) { throw "Could not identify the signed-in Azure CLI user." }
+
+    $scope = "$storageId/blobServices/default/containers/data"
+    az role assignment create --assignee-object-id $userId --assignee-principal-type User --role "Storage Blob Data Reader" --scope $scope
+}
 ```
 
 ### Start the dashboard
 
-In the dashboard terminal, run the following commands. Azure CLI reuses the sign-in from step 2. Confirm that the subscription is the one where you created the project.
+From the same `stock-market-bi` terminal, run:
 
 ```powershell
-az account show --query name -o tsv
-$env:MARKET_STORAGE_ACCOUNT = az storage account list -g rg-market-streaming --query "[?tags.project=='stock-market-streaming-pipeline'].name | [0]" -o tsv
-$env:MARKET_STORAGE_ACCOUNT
 npm.cmd start
 ```
 
-The third line should print the storage account name. If it is blank, check your subscription and confirm that `rg-market-streaming` exists. When the terminal prints `Open http://127.0.0.1:4173`, open that address in your browser. Keep the dashboard terminal running. For later launches from a new PowerShell window, repeat this **Start the dashboard** block.
+When the terminal prints `Open http://127.0.0.1:4173`, open that address in your browser. Keep the terminal running while you use the dashboard.
 
 ### Read the page during a run
 

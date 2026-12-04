@@ -5,7 +5,7 @@ const metrics = {
   trade_count:['Trade count','Trades per minute','Trades','#4668bb'],
   vwap:['Minute VWAP','Volume-weighted price per minute','USD','#387d81'],
   mean:['Rolling mean','Last 10 trades · sampled each minute','USD','#6863a9'],
-  weighted:['Rolling weighted mean','Last 10 trades · weighted by shares','USD','#257678']
+  weighted:['Rolling VWAP','Last 10 trades · weighted by shares','USD','#257678']
 };
 const step = 76, top = 18, bottom = 158, height = 186;
 const format = n => Number(n).toLocaleString('en-US',{maximumFractionDigits:5});
@@ -68,7 +68,7 @@ export function Chart({metric,rows}) {
           })}
         </svg>
       </div>
-      {!rows.length && <p className="waiting">{rolling?'Waiting for ten trades in this run.':'Waiting for committed trades.'}</p>}
+      {!rows.length && <p className="waiting">{rolling?'Waiting for committed Gold windows.':'Waiting for committed trades.'}</p>}
     </div>
     <div className="detail">{active?rolling?<><span>Window starts <strong>{active.window_start.replace('T',' ')}</strong></span><span>Window ends <strong>{active.window_end.replace('T',' ')}</strong></span></>:
       <><span>{active.minute.slice(0,10)} · {active.minute.slice(11,16)} UTC</span>{candle && <span>{['open','high','low','close'].map(k=>k[0].toUpperCase()+' '+price(active[k])).join('   ·   ')}</span>}</>:

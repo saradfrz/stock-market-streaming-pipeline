@@ -1,6 +1,6 @@
-"""Twelve-minute stock trading sessions."""
+"""Ingestion config"""
 from datetime import timedelta
 
 INTERVAL_SECONDS = 180
-INTERVALS = 4
-DURATION = timedelta(seconds=INTERVAL_SECONDS * INTERVALS)
+DURATION = timedelta(minutes=20)
+INTERVALS = (int(DURATION.total_seconds()) + INTERVAL_SECONDS - 1) // INTERVAL_SECONDS

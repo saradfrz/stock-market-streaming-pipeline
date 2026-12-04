@@ -8,16 +8,21 @@ def windows(trades):
     order = Window.partitionBy("symbol").orderBy(F.date_trunc("second", "event_time"), nanos,
                                                  "trade_id", "exchange", "event_time_raw")
     last_ten = order.rowsBetween(-9, Window.currentRow)
+    key = F.array("event_time_raw", "exchange", F.col("trade_id").cast("string"))
+    volume = F.sum(F.col("size").cast("decimal(20,0)")).over(last_ten)
+    value = F.sum(F.col("price") * F.col("size")).over(last_ten)
     return (trades.select("*", F.count("*").over(last_ten).alias("trade_count"),
                           F.first("event_time_raw").over(last_ten).alias("window_start"),
                           F.avg("price").over(last_ten).alias("mean_10"),
+                          (value / volume).cast("decimal(20,8)").alias("vwap"),
+                          F.to_json(F.collect_list(key).over(last_ten)).alias("window_keys"),
                           F.first("price").over(last_ten).alias("open"),
                           F.max("price").over(last_ten).alias("high"),
                           F.min("price").over(last_ten).alias("low"),
                           F.last("price").over(last_ten).alias("close"))
             .filter(F.col("trade_count") == 10)
             .select("symbol", "event_time_raw", "exchange", "trade_id", "window_start",
-                    "trade_count", "mean_10", "open", "high", "low", "close"))
+                    "trade_count", "mean_10", "vwap", "window_keys", "open", "high", "low", "close"))
 
 
 def build(spark, paths):
@@ -29,7 +34,7 @@ def build(spark, paths):
     path_class = spark._jvm.org.apache.hadoop.fs.Path
     marker = path_class(paths["checkpoints"] + "/gold/last-success")
     fs = marker.getFileSystem(spark.sparkContext._jsc.hadoopConfiguration())
-    signature = version + "/" + os.environ.get("MARKET_RELEASE", "local")
+    signature = "vwap-1/" + version + "/" + os.environ.get("MARKET_RELEASE", "local")
     if fs.exists(marker):
         stream = fs.open(marker)
         try:
@@ -41,7 +46,7 @@ def build(spark, paths):
     trades = spark.read.format("delta").option("versionAsOf", int(version)).load(silver)
     frame = windows(trades).cache()
     try:
-        frame.write.format("delta").mode("overwrite").save(paths["data"] + "/gold")
+        frame.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(paths["data"] + "/gold")
         dest = paths["exports"] + "/silver-version=" + str(int(version))
         frame.write.mode("overwrite").parquet(dest + "/parquet")
         frame.write.mode("overwrite").option("header", True).csv(dest + "/csv")

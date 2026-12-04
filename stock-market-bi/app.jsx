@@ -29,7 +29,7 @@ function useSnapshot() {
 }
 
 const silver = [['event_time_raw','Event time (UTC)'],['symbol','Symbol'],['exchange','Exchange'],['id','Trade ID'],['price','Price'],['size','Shares'],['tape','Tape']];
-const gold = [['event_time_raw','Window end (UTC)'],['window_start','Window start (UTC)'],['id','Trade ID'],['exchange','Exchange'],['trade_count','Trades'],['mean_10','Mean price'],['open','Open'],['high','High'],['low','Low'],['close','Close']];
+const gold = [['event_time_raw','Window end (UTC)'],['window_start','Window start (UTC)'],['id','Trade ID'],['exchange','Exchange'],['trade_count','Trades'],['mean_10','Mean price'],['vwap','10-trade VWAP'],['open','Open'],['high','High'],['low','Low'],['close','Close']];
 function Records({title,cols,rows,empty}) {
   return <section className="panel"><div className="cardhead"><h2>{title}</h2><small>Latest {rows.length} of up to 100</small></div>
     <div className="scroll"><table><thead><tr>{cols.map(([k,label])=><th key={k}>{label}</th>)}</tr></thead>
@@ -55,7 +55,7 @@ function Dashboard({data}) {
   const windows = (data?.windows || empty).filter(w => visible.length && w.minute <= visible.at(-1).minute);
   return <>
     <Chart metric="ohlc" rows={visible}/>
-    <WindowExplorer silver={data?.silver || empty}/>
+    <WindowExplorer members={data?.members || empty} gold={data?.gold || empty} warning={data?.goldWarning}/>
     <div className="pair"><Chart metric="trade_count" rows={visible}/><Chart metric="vwap" rows={visible}/>
     <Chart metric="mean" rows={windows}/><Chart metric="weighted" rows={windows}/></div>
     <Records title="Silver trades" cols={silver} rows={data?.silver || empty} empty="Waiting for committed Silver trades."/>

@@ -48,26 +48,29 @@ export function createReader(db, scan, symbol) {
       last(price ORDER BY ${order}) AS close, count(*) AS trade_count,
       sum(price * CAST(size AS DECIMAL(18,0))) / sum(size) AS vwap
       FROM trades GROUP BY 1 ORDER BY 1`);
-    // Sample the trailing ten trades at the last trade of each observed minute.
-    result.windows = await query(`WITH rolling AS (
-      SELECT *, date_trunc('minute', event_time) AS bucket,
-        first_value(event_time_raw) OVER w AS window_start,
-        count(*) OVER w AS n, avg(price) OVER w AS mean,
-        sum(price * CAST(size AS DECIMAL(18,0))) OVER w / nullif(sum(size) OVER w, 0) AS weighted
-      FROM trades WINDOW w AS (PARTITION BY symbol ORDER BY ${order} ROWS BETWEEN 9 PRECEDING AND CURRENT ROW)
-    )
-    SELECT strftime(bucket, '%Y-%m-%dT%H:%M:00Z') AS minute,
-      window_start, event_time_raw AS window_end, mean, weighted
-    FROM rolling WHERE n = 10
-    QUALIFY row_number() OVER (PARTITION BY bucket ORDER BY ${descending}) = 1
-    ORDER BY bucket`);
     try {
+      await db.run(`CREATE OR REPLACE TEMP TABLE run_gold AS SELECT * ${matched('gold')}`);
+      result.windows = await query(`WITH sampled AS (
+        SELECT *, date_trunc('minute', CAST(event_time_raw AS TIMESTAMP)) AS bucket FROM run_gold
+      )
+      SELECT strftime(bucket, '%Y-%m-%dT%H:%M:00Z') AS minute, window_start,
+        event_time_raw AS window_end, mean_10 AS mean, vwap AS weighted FROM sampled
+      QUALIFY row_number() OVER (PARTITION BY bucket ORDER BY ${descending}) = 1 ORDER BY bucket`);
+      await db.run(`CREATE OR REPLACE TEMP TABLE recent_gold AS
+        SELECT * FROM run_gold ORDER BY ${descending} LIMIT 100`);
       result.gold = await query(`SELECT symbol,event_time_raw,exchange,CAST(trade_id AS VARCHAR) AS id,
-        window_start,trade_count,mean_10,open,high,low,close ${matched('gold')}
-        ORDER BY ${descending} LIMIT 100`);
+        window_start,trade_count,mean_10,vwap,open,high,low,close,window_keys FROM recent_gold
+        ORDER BY ${descending}`);
+      result.members = await query(`WITH members AS (
+        SELECT symbol, unnest(from_json(window_keys, '[["VARCHAR"]]')) AS k FROM recent_gold
+      )
+      SELECT s.symbol,s.event_time_raw,s.exchange,CAST(s.trade_id AS VARCHAR) AS id,s.price,s.size
+      FROM ${scan('silver')} AS s SEMI JOIN members AS m ON s.symbol=m.symbol
+        AND s.event_time_raw=m.k[1] AND s.exchange=m.k[2] AND s.trade_id=CAST(m.k[3] AS BIGINT)
+      ORDER BY ${order}`);
     } catch (error) {
       console.warn('Gold:', error.message);
-      result.goldWarning = 'Gold unavailable. Check its first commit, storage access and the reader terminal.';
+      result.goldWarning = 'Gold unavailable. Deploy the updated workload and run maintenance gold. Check the reader terminal for the query error.';
     }
     return result;
   };

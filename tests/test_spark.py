@@ -22,7 +22,7 @@ class StreamingExample(unittest.TestCase):
 
         def event(i):
             return json.dumps({"symbol": SYMBOL, "trade": {"t": f"2026-01-05T15:00:00.{i:09d}Z",
-                               "i": i, "x": "V", "p": i, "s": 1}})
+                               "i": i, "x": "V", "p": i, "s": i}})
 
         try:
             with tempfile.TemporaryDirectory() as tmp:
@@ -43,6 +43,9 @@ class StreamingExample(unittest.TestCase):
                 silver = drain()
                 self.assertEqual(silver.count(), 11)
                 rows = windows(silver).orderBy("trade_id").collect()
+                self.assertAlmostEqual(float(rows[0].vwap), 7.0)
+                self.assertAlmostEqual(float(rows[1].vwap), 505 / 65, places=5)
+                self.assertEqual([int(key[2]) for key in json.loads(rows[1].window_keys)], list(range(2, 12)))
                 self.assertEqual([(r.trade_id, float(r.mean_10), r.open, r.high, r.low, r.close) for r in rows],
                                  [(10, 5.5, 1, 10, 1, 10), (11, 6.5, 2, 11, 2, 11)])
         finally:

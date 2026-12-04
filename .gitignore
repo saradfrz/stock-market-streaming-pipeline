@@ -12,3 +12,5 @@ infra/watcher-baseline.json
 .cron.lock
 cron.log
 infra/deploy.auto.tfvars.json
+node_modules/
+stock-market-bi/dist
