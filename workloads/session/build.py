@@ -77,7 +77,6 @@ def build(spark, paths):
             print(f"[GOLD] interval={index} checking rolling ten-trade result", flush=True)
             updated = refresh_gold(spark, paths)
             print(f"[GOLD] interval={index} {'refreshed' if updated else 'already current'}", flush=True)
-            export_window(spark, paths, index)
             index += 1
         elif not (STATUS / f"interval-{index}").exists():
             time.sleep(max(0, 10 - (time.monotonic() - started)))

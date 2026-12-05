@@ -34,7 +34,7 @@ def build(spark, paths):
     path_class = spark._jvm.org.apache.hadoop.fs.Path
     marker = path_class(paths["checkpoints"] + "/gold/last-success")
     fs = marker.getFileSystem(spark.sparkContext._jsc.hadoopConfiguration())
-    signature = "vwap-1/" + version + "/" + os.environ.get("MARKET_RELEASE", "local")
+    signature = "gold-rolling-10-v1/" + version + "/" + os.environ.get("MARKET_RELEASE", "local")
     if fs.exists(marker):
         stream = fs.open(marker)
         try:
@@ -47,9 +47,10 @@ def build(spark, paths):
     frame = windows(trades).cache()
     try:
         frame.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(paths["data"] + "/gold")
-        dest = paths["exports"] + "/silver-version=" + str(int(version))
+        dest = f"{paths['exports']}/gold-rolling-10/source-silver-version={int(version)}"
         frame.write.mode("overwrite").parquet(dest + "/parquet")
         frame.write.mode("overwrite").option("header", True).csv(dest + "/csv")
+        print(f"[CSV] Gold rolling ten-trade export: {dest}/csv", flush=True)
         export_daily(bars(trades))
         fs.mkdirs(marker.getParent())
         stream = fs.create(marker, True)

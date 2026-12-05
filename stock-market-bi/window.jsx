@@ -53,7 +53,7 @@ export function WindowExplorer({members,gold,warning}) {
   return <section className="panel explorer">
     <div className="cardhead"><div><p className="sub">Last 10 trades · weighted by shares</p><h2>Sliding trade window</h2></div>
       <div className="value">{usd(weighted)} <small>USD · Gold VWAP</small></div></div>
-    <p className="explainer">Each dot is one trade, in event-time order. The shaded band follows the selected Gold window. Dot size reflects shares.</p>
+    <p className="explainer">Each dot is one trade from Silver, in event-time order. The shaded band is a sliding window from Gold, calculated by Spark. Dot size reflects shares.</p>
     <div className="window-controls">
       <button onClick={()=>select(position-1)} disabled={position===0}>Previous</button>
       <button className="play" onClick={play} disabled={windows.length<2}>{playing?'Pause':'Play'}</button>

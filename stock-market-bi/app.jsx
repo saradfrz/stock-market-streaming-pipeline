@@ -72,9 +72,25 @@ function Dashboard({data}) {
 }
 function App() {
   const {data,error,progress} = useSnapshot();
+  const latest = data?.gold?.[0];
+  const price = Number(latest?.vwap);
+  const hasVWAP = latest?.vwap != null && latest.vwap !== '' && Number.isFinite(price);
   return <main>
-    <header><div><div className="brand"><i aria-hidden="true">∿</i> Market Pulse</div>
-      <h1>{symbol} <span>Market monitor</span></h1></div><Clock/></header>
+    <header>
+      <div className="instrument">
+        <p className="masthead">Market Pulse</p>
+        <h1>{symbol}</h1>
+        <p className="header-note">Trade prices and volume, minute by minute.</p>
+      </div>
+      <div className="quote">
+        <p className="metric-label">10-trade VWAP</p>
+        <div className="quote-price">{hasVWAP ? price.toFixed(5) : '—'} {hasVWAP && <small>USD</small>}</div>
+        <p className="header-note">{hasVWAP
+          ? 'Window ending ' + latest.event_time_raw.slice(0, 19).replace('T', ' ') + ' UTC'
+          : data?.goldWarning ? 'Gold data unavailable.' : 'Waiting for a trading window.'}</p>
+      </div>
+      <Clock/>
+    </header>
     <div className="status"><span><b className={error?'warn':''}/> {error?'Refresh failed':progress || (data?'Connected to Delta':'Connecting to Delta…')}</span>
       <span>Refresh every 60s{data && ' · Last read '+data.checked.slice(11,19)+' UTC'}</span></div>
     {error && <p role="alert">{error} {data?'Showing the last successful read.':''}</p>}

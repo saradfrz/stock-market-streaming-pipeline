@@ -90,34 +90,3 @@ class SessionChecks(unittest.TestCase):
                 self.assertEqual("alpaca-env" in str(pod), mode != "historical")
                 self.assertEqual(len(pod["containers"]), 1 if mode == "download-history" else 2)
                 observe.assert_called_once_with("market-session", "abc", mode == "download-history")
-
-class IntervalExportChecks(unittest.TestCase):
-    def test_csv_membership_duplicate_replay_and_header_only_interval(self):
-        import csv
-        try:
-            from pyspark.sql import SparkSession
-        except ImportError:
-            self.skipTest("install pyspark==3.5.3")
-        from silver.build import clean
-        from session.build import interval_bars, write_csv
-        spark = SparkSession.builder.master("local[2]").appName("interval-export-check").config(
-            "spark.sql.shuffle.partitions", 1).config("spark.ui.enabled", "false").config(
-            "spark.sql.session.timeZone", "UTC").getOrCreate()
-        try:
-            raw = spark.createDataFrame([(json.dumps(dict(event(t), run_id=run, interval=n)),)
-                for run, n, t in [("old",1,0), ("new",1,0), ("new",1,0), ("new",2,180), ("old",1,45)]], ["payload"])
-            silver = clean(raw)
-            blob = Mock()
-            files = []
-            def capture(path):
-                with open(path, newline="") as f:
-                    files.append(list(csv.reader(f)))
-            blob.uploadFromFile.side_effect = capture
-            for n in range(1, 5):
-                write_csv(interval_bars(raw, silver, "new", n), blob)
-            self.assertEqual([len(content) - 1 for content in files], [1,1,0,0])
-            header, values = files[0]
-            self.assertEqual(values[header.index("trade_count")], "1")
-            self.assertEqual(values[header.index("volume")], "3")
-        finally:
-            spark.stop()

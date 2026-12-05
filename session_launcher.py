@@ -126,7 +126,6 @@ def launch(mode, end, capture=None):
                 "MARKET_RELEASE": version, "SESSION_MODE": mode, "SESSION_ID": run_id}.items())
         if capture:
             producer["env"].append({"name": "CAPTURE_NAME", "value": capture})
-        print(f"CSV destination: exports/{cluster.SYMBOL}/runs/{run_id}/", flush=True)
     created = json.loads(cluster.kube("create", "-f", "-", "-o", "json", data=json.dumps(job)))
     print(f"Started {mode}, job {JOB}", flush=True)
     monitor.observe(JOB, created["metadata"]["uid"], saving)
