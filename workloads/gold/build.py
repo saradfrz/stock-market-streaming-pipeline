@@ -1,6 +1,11 @@
 import os
 from pyspark.sql import Window, functions as F
-from gold.minutes import bars, export_daily
+
+import csv
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from settings import SYMBOL
 
 
 def windows(trades):
@@ -24,6 +29,31 @@ def windows(trades):
             .select("symbol", "event_time_raw", "exchange", "trade_id", "window_start",
                     "trade_count", "mean_10", "vwap", "window_keys", "open", "high", "low", "close"))
 
+def write_gold_csv(spark, frame, version):
+    filename = f"source-silver-version={int(version)}.csv"
+    blob_name = f"{SYMBOL}/datamarts/gold-rolling-10/{filename}"
+
+    azure = spark._jvm.com.microsoft.azure.storage
+    account = azure.CloudStorageAccount.parse(
+        "DefaultEndpointsProtocol=https;"
+        f"AccountName={os.environ['LAKE_ACCOUNT']};"
+        f"AccountKey={os.environ['LAKE_KEY']};"
+        "EndpointSuffix=core.windows.net"
+    )
+    container = account.createCloudBlobClient().getContainerReference("exports")
+    blob = container.getBlockBlobReference(blob_name)
+
+    with TemporaryDirectory() as folder:
+        local_file = Path(folder) / filename
+        with local_file.open("w", encoding="utf-8", newline="") as output:
+            writer = csv.writer(output, lineterminator="\n")
+            writer.writerow(frame.columns)
+            writer.writerows(frame.toLocalIterator())
+
+        blob.getProperties().setContentType("text/csv; charset=utf-8")
+        blob.uploadFromFile(str(local_file))
+
+    print(f"[CSV] exports/{blob_name}", flush=True)
 
 def build(spark, paths):
     silver = paths["data"] + "/silver"
@@ -34,7 +64,7 @@ def build(spark, paths):
     path_class = spark._jvm.org.apache.hadoop.fs.Path
     marker = path_class(paths["checkpoints"] + "/gold/last-success")
     fs = marker.getFileSystem(spark.sparkContext._jsc.hadoopConfiguration())
-    signature = "gold-rolling-10-v1/" + version + "/" + os.environ.get("MARKET_RELEASE", "local")
+    signature = "gold-rolling-10-v2/" + version + "/" + os.environ.get("MARKET_RELEASE", "local")
     if fs.exists(marker):
         stream = fs.open(marker)
         try:
@@ -46,12 +76,15 @@ def build(spark, paths):
     trades = spark.read.format("delta").option("versionAsOf", int(version)).load(silver)
     frame = windows(trades).cache()
     try:
-        frame.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(paths["data"] + "/gold")
-        dest = f"{paths['exports']}/gold-rolling-10/source-silver-version={int(version)}"
-        frame.write.mode("overwrite").parquet(dest + "/parquet")
-        frame.write.mode("overwrite").option("header", True).csv(dest + "/csv")
-        print(f"[CSV] Gold rolling ten-trade export: {dest}/csv", flush=True)
-        export_daily(bars(trades))
+        frame.write.format("delta").mode("overwrite").option(
+            "overwriteSchema", "true"
+        ).save(paths["data"] + "/gold")
+
+        mart = f"{paths['exports']}/datamarts/gold-rolling-10"
+        frame.write.mode("overwrite").parquet(
+            f"{mart}/parquet/source-silver-version={int(version)}"
+        )
+        write_gold_csv(spark, frame, version)
         fs.mkdirs(marker.getParent())
         stream = fs.create(marker, True)
         try:
