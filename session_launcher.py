@@ -1,5 +1,9 @@
 """Submit one producer and one Spark driver, sharing a session clock and four boundaries."""
+import gzip
+import hashlib
 import json
+from datetime import datetime, timezone
+from pathlib import Path
 import time
 from uuid import uuid4
 
@@ -34,9 +38,69 @@ def clear_finished():
     raise RuntimeError("Previous session is still being removed. Retry in a moment.")
 
 
+def prepare_capture(requested):
+    from source.capture import FILENAME, PREFIX
+    from session import DURATION
+    from source.feed import instant
+
+    folder = Path(__file__).resolve().parent / "historical-data" / cluster.SYMBOL
+    if requested:
+        path = Path(requested).expanduser()
+        if path.parent == Path(".") and not path.is_file():
+            path = folder / path
+    else:
+        candidates = sorted(folder.glob("????????T????????????Z.jsonl.gz"))
+        if not candidates:
+            return None  # The producer selects the latest Azure window.
+        path = candidates[-1]
+    try:
+        start = datetime.strptime(path.name, FILENAME).replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise ValueError("Use a timestamped window from download-history, e.g. 20261202T150000000000Z.jsonl.gz.") from None
+    if not path.is_file():
+        if requested == path.name:
+            return requested  # An explicit Azure-only window.
+        raise FileNotFoundError(path)
+
+    from azure.core.exceptions import ResourceExistsError
+    from azure.storage.blob import BlobClient
+
+    end = start + DURATION
+    count = 0
+    previous = start
+    with path.open("rb") as source:
+        checksum = hashlib.file_digest(source, "sha256").hexdigest()
+        source.seek(0)
+        with gzip.GzipFile(fileobj=source) as records:
+            for count, line in enumerate(records, 1):
+                event = json.loads(line)
+                timestamp = instant(event["trade"]["t"])
+                if event["symbol"] != cluster.SYMBOL or not previous <= timestamp < end:
+                    raise ValueError(f"{path.name}: invalid symbol, order or timestamp at record {count}")
+                previous = timestamp
+        source.seek(0)
+        lake = cluster.lake()
+        blob = BlobClient("https://" + lake["LAKE_ACCOUNT"] + ".blob.core.windows.net",
+                          "exports", PREFIX + path.name, credential=lake["LAKE_KEY"])
+        try:
+            blob.upload_blob(source, overwrite=False, metadata={"start": start.isoformat(),
+                             "end": end.isoformat(), "count": str(count), "sha256": checksum})
+            print(f"Uploaded {path.name} to exports/{PREFIX} ({count} trades)", flush=True)
+        except ResourceExistsError:
+            remote = hashlib.sha256()
+            for chunk in blob.download_blob().chunks():
+                remote.update(chunk)
+            if remote.hexdigest() != checksum:
+                raise ValueError(f"A different file already exists at exports/{PREFIX}{path.name}") from None
+            print(f"Using identical capture in exports/{PREFIX}{path.name}", flush=True)
+    return path.name
+
+
 def launch(mode, end, capture=None):
     clear_finished()
     version = cluster.kube("get", "cm", cluster.RELEASE, "-o", "jsonpath={.data.bundle}")
+    if mode == "historical":
+        capture = prepare_capture(capture)
     needs_api = mode != "historical"
     if needs_api:
         cluster.alpaca_credentials()

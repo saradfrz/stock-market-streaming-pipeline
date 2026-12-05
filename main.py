@@ -25,7 +25,7 @@ def parse():
     commands.add_parser("live", help="Run a twelve-minute real-time IEX session")
     commands.add_parser("download-history", help="Save the preceding twelve minutes to Azure")
     historical = commands.add_parser("historical", help="Replay a saved Azure window through Kafka")
-    historical.add_argument("--capture", help="Saved window filename (default: latest in Azure)")
+    historical.add_argument("--capture", help="Local timestamped window path or Azure filename (default: latest local window for the symbol, otherwise latest in Azure)")
     from scripts.monitor import VIEWS
     commands.add_parser("watch").add_argument("view", choices=VIEWS)
     destroy = commands.add_parser("destroy")

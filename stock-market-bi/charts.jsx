@@ -44,9 +44,17 @@ export function Chart({metric,rows}) {
     else path+=(path?' L':'M')+x(i)+' '+y(r[metric]);
   });
   if(path) paths.push(path);
+  const headline = candle ? active?.close : active?.[metric];
   return <section className={'panel chart '+(candle?'wide':'')} style={{'--accent':color}}>
     <div className="cardhead"><div><p className="sub">{subtitle}</p><h2>{title}</h2></div>
-      <div className="value">{active?price(candle?active.close:active[metric]):'—'} <small>{unit}</small></div></div>
+      <div className="value">
+          {headline == null ? '—' : Number(headline).toLocaleString('en-US', {
+            minimumFractionDigits: counts ? 0 : 5,
+            maximumFractionDigits: counts ? 0 : 5,
+          })} <small>{unit}</small>
+        </div>
+      </div>
+    {candle && (<p className="explainer">Price action reads trades from Silver, DuckDB SQL calculates each one-minute OHLC candle, and browser JavaScript draws it.</p>)}
     <div className="plotframe">
       <div className="axis" aria-hidden="true">{rows.length>0 && ticks.map((t,i)=><span key={i} style={{top:y(t)}}>{counts?format(Math.round(t)):format(Number(t.toFixed(3)))}</span>)}</div>
       <div className="viewport" ref={viewport} tabIndex="0" aria-label={title+' timeline'} onScroll={e=>{

@@ -7,7 +7,7 @@ Run a 12-minute stock trading session on Azure Kubernetes Service (AKS). A Pytho
 | Manage the platform | `python main.py create` or `python main.py destroy` | Provision or remove the Azure project. |
 | Run live | `python main.py live` | Subscribe to new trades for the selected symbol over the Alpaca WebSocket for 12 minutes. |
 | Save history | `python main.py download-history` | Fetch trades from the 12 minutes immediately before the command starts and save a compressed JSON Lines file in Azure Blob Storage. |
-| Run historical | `python main.py historical` | Read the latest saved window from Azure and publish its trades to Kafka at their original pace. Works after market hours. |
+| Run historical | `python main.py historical` | Upload the newest local window for the symbol when available, then read the selected window from Azure and publish its trades to Kafka at their original pace. Works after market hours. |
 
 ## 1. Open the project
 
@@ -78,7 +78,17 @@ python main.py historical
 
 Capture fixes the UTC end time before the pod starts. The blob covers the half-open interval from 12 minutes before that time up to the end time. A quiet window saves zero trades and replays as four empty intervals. To see populated output outside trading hours, replay an earlier populated capture by filename, for example `python main.py historical --capture 20261202T150000000000Z.jsonl.gz`. Use a filename that exists in your storage account.
 
-20261204T203242483743Z.jsonl.gz
+### Replay a local capture
+
+Place the original timestamped `.jsonl.gz` file under `historical-data/<SYMBOL>/` (for example, `historical-data/NVDA/`). From the project root, run `python main.py historical`. The launcher picks the latest local capture by the UTC timestamp in its filename, verifies it, and uploads it to `exports/<SYMBOL>/history/windows/` before submitting the replay job. With no local window, the producer uses the latest capture already in Azure. An identical blob is reused, and conflicting contents stop the replay.
+
+To choose a specific file, pass a local path:
+
+```powershell
+python main.py historical --capture ".\historical-data\NVDA\20261202T150000000000Z.jsonl.gz"
+```
+
+Use the actual filename and symbol. To select a window stored only in Azure, pass its filename without a directory.
 
 For incoming trades, run this command during an active IEX session.
 
