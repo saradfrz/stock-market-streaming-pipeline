@@ -24,21 +24,6 @@ def interval_bars(raw, trades, run_id, index):
     return bars(selected).orderBy("minute_utc").withColumn(
         "minute_utc", F.date_format("minute_utc", "yyyy-MM-dd'T'HH:mm:ss'Z'"))
 
-def export_window(spark, paths, index):
-    run_id = os.environ["SESSION_ID"]
-    raw = spark.read.format("delta").load(paths["data"] + "/bronze")
-    trades = spark.read.format("delta").load(paths["data"] + "/silver")
-    frame = interval_bars(raw, trades, run_id, index)
-    name = f"{SYMBOL}/runs/{run_id}/interval-{index:02d}.csv"
-    azure = spark._jvm.com.microsoft.azure.storage
-    account = azure.CloudStorageAccount.parse(
-        "DefaultEndpointsProtocol=https;AccountName=" + os.environ["LAKE_ACCOUNT"]
-        + ";AccountKey=" + os.environ["LAKE_KEY"] + ";EndpointSuffix=core.windows.net")
-    blob = account.createCloudBlobClient().getContainerReference("exports").getBlockBlobReference(name)
-    count = write_csv(frame, blob)
-    print(f"[CSV] interval={index} rows={count} exports/{name}", flush=True)
-
-
 def write_csv(frame, blob):
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
@@ -51,7 +36,6 @@ def write_csv(frame, blob):
         blob.getProperties().setContentType("text/csv; charset=utf-8")
         blob.uploadFromFile(out.name)
     return count
-
 
 
 def build(spark, paths):
