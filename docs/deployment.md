@@ -24,7 +24,7 @@ To publish updated workloads, run `python main.py deploy` from the new checkout 
 
 ### Moving captures from an earlier installation
 
-The renamed infrastructure requires a separate checkout and state. Keep the original account until the files you want are backed up. For a timestamp-named 12-minute capture, download the original gzip blob, set the new project's symbol to the stock inside it, and upload the unchanged file under `exports/<SYMBOL>/history/windows/` in the new account. Keep the filename intact because replay derives the start time from it. Deploy the symbol and use `python main.py historical --capture FILENAME`. Retain older tables and checkpoints in the original account or back them up separately. Replay builds the new symbol's Delta tables.
+The renamed infrastructure requires a separate checkout and state. Keep the original account until the files you want are backed up. For a timestamp-named 12-minute capture, download the original gzip blob into `historical-data/<SYMBOL>/` in the new checkout, and set the new project's symbol to the stock inside it. Keep the filename intact because it identifies the UTC window. After deployment, run `python main.py historical --capture ".\historical-data\<SYMBOL>\<filename>.jsonl.gz"`. The launcher validates the file, uploads it to the new account under `exports/<SYMBOL>/history/windows/`, and replays it through Kafka. Retain older tables and checkpoints in the original account or back them up separately. Replay builds the new symbol's Delta tables.
 
 ## 3. Enable GitHub push deployment
 

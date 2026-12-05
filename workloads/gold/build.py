@@ -47,8 +47,18 @@ def write_gold_csv(spark, frame, version):
         local_file = Path(folder) / filename
         with local_file.open("w", encoding="utf-8", newline="") as output:
             writer = csv.writer(output, lineterminator="\n")
-            writer.writerow(frame.columns)
-            writer.writerows(frame.toLocalIterator())
+            price_columns = {"mean_10", "vwap", "open", "high", "low", "close"}
+            export = frame.drop("window_keys")
+            columns = export.columns
+
+            writer.writerow(columns)
+            for row in export.toLocalIterator():
+                writer.writerow(
+                    format(row[name], ".5f")
+                    if name in price_columns and row[name] is not None
+                    else row[name]
+                    for name in columns
+                )
 
         blob.getProperties().setContentType("text/csv; charset=utf-8")
         blob.uploadFromFile(str(local_file))

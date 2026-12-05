@@ -108,6 +108,7 @@ Install Node.js 22.12 or later with npm. Open the project's `stock-market-bi` fo
 
 ```powershell
 & {
+    cd stock-market-bi
     if (!(Test-Path .\package.json) -or !(Test-Path ..\config.json)) {
         throw "Open PowerShell inside the project's stock-market-bi folder."
     }
@@ -356,7 +357,13 @@ az storage account list -g rg-market-streaming --query "[?tags.project=='stock-m
 
 ### 2. Open a DuckDB connection
 
-In DBeaver, select **Database → New Database Connection → DuckDB**. Enter a local database file path such as `C:\projects\stock-market-streaming-pipeline\market.duckdb`, click **Finish**, and accept the JDBC driver download if prompted. Right-click the connection and choose **SQL Editor → New SQL Script**.
+Get the db filepath:
+```powershell
+$dbPath = Join-Path (Get-Location).Path 'duck-db\market.duckdb'
+$dbPath
+```
+
+In DBeaver, select **Database → New Database Connection → DuckDB**. Enter the filepath, click **Finish**, and accept the JDBC driver download if prompted. Right-click the connection and choose **SQL Editor → New SQL Script**.
 
 ### 3. Authenticate and create the views
 
