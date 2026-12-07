@@ -101,35 +101,44 @@ def prepare_capture(requested):
 
 def launch(mode, end, capture=None):
     """Create the Kubernetes job resources for a market session mode."""
+    # Stop stale session work and identify the deployed workload bundle.
     clear_finished()
     version = cluster.kube("get", "cm", cluster.RELEASE, "-o", "jsonpath={.data.bundle}")
+    # Historical sessions need a resolved capture; live and download modes need API credentials.
     if mode == "historical":
         capture = prepare_capture(capture)
     needs_api = mode != "historical"
     if needs_api:
         cluster.alpaca_credentials()
+    # Download-history only runs the capture producer; other modes also run Spark.
     saving = mode == "download-history"
     module = "source.capture" if saving else "session.producer"
     job = cluster.job_spec("producer", [], version, module, needs_api=needs_api)
     pod = job["spec"]["template"]["spec"]
     producer = pod["containers"][0]
     job["metadata"]["name"] = JOB
+    # All containers in an interactive session share this unique run identifier.
     run_id = uuid4().hex
     if saving:
+        # The capture producer receives a fixed end time so scheduling cannot shift the window.
         producer["env"].append({"name": "CAPTURE_END", "value": end.isoformat()})
     else:
+        # Combine the producer and Spark containers in one pod and give Spark shared file access.
         spark = cluster.job_spec("session", [], version)["spec"]["template"]["spec"]["containers"][0]
         spark["name"] = "spark"
         pod["containers"].append(spark)
         pod["securityContext"] = {"fsGroup": 185}
         pod["volumes"].append({"name": "status", "emptyDir": {}})
         for container in pod["containers"]:
+            # Record container exits and expose a shared status directory for coordination.
             container["command"] = with_status(container["command"], container["name"])
             container["volumeMounts"].append({"name": "status", "mountPath": "/session-status"})
             container["env"].extend({"name": key, "value": value} for key, value in {
                 "MARKET_RELEASE": version, "SESSION_MODE": mode, "SESSION_ID": run_id}.items())
         if capture:
+            # Tell the producer which exported historical window to replay.
             producer["env"].append({"name": "CAPTURE_NAME", "value": capture})
+    # Submit the job and observe the producer, Spark, and broker until completion.
     created = json.loads(cluster.kube("create", "-f", "-", "-o", "json", data=json.dumps(job)))
     print(f"Started {mode}, job {JOB}", flush=True)
     monitor.observe(JOB, created["metadata"]["uid"], saving)

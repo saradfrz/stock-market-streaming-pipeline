@@ -1,4 +1,4 @@
-"""Store a complete twelve-minute window as one Azure blob."""
+"""Store a complete configured-duration window as one Azure blob."""
 from settings import SYMBOL
 import gzip
 import os
@@ -13,7 +13,7 @@ FILENAME = "%Y%m%dT%H%M%S%fZ.jsonl.gz"
 
 
 def save(end):
-    """Download and store a complete twelve-minute IEX trade window."""
+    """Download and store a complete configured-duration IEX trade window."""
     start = end - DURATION
     name = start.strftime(FILENAME)
     count = 0

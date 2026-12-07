@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import main
 from settings import SYMBOL
 from source import capture
-from session import producer
+from session import producer, DURATION, INTERVALS, INTERVAL_SECONDS
 from session_launcher import launch
 from source.feed import instant
 
@@ -36,8 +36,8 @@ class SessionChecks(unittest.TestCase):
         container.list_blobs.return_value = [type("Blob", (), {"name": capture.PREFIX + ORIGIN.strftime(capture.FILENAME)})()]
         with patch.object(capture.archive, "bucket", return_value=container), patch.object(
                 capture.feed, "events", return_value=[json.dumps(e).encode() for e in events]) as feed:
-            capture.save(ORIGIN + timedelta(minutes=12))
-            feed.assert_called_once_with(ORIGIN, ORIGIN + timedelta(minutes=12))
+            capture.save(ORIGIN + DURATION)
+            feed.assert_called_once_with(ORIGIN, ORIGIN + DURATION)
             self.assertEqual(gzip.decompress(stored["body"]).count(b"\n"), 5)
         clock = [0]
         intervals = []
@@ -50,13 +50,16 @@ class SessionChecks(unittest.TestCase):
                 patch.object(producer, "wait_until", side_effect=lambda t: clock.__setitem__(0,t)):
             (Path(tmp) / "ready").touch()
             producer.run()
-            self.assertTrue(all((Path(tmp) / f"interval-{n}").exists() for n in range(1, 5)))
-        self.assertEqual(clock[0], 720)
-        self.assertEqual([len(batch) for batch in intervals], [2, 1, 0, 2])
+            self.assertTrue(all((Path(tmp) / f"interval-{n}").exists() for n in range(1, INTERVALS + 1)))
+        self.assertEqual(clock[0], DURATION.total_seconds())
+        expected = [0] * INTERVALS
+        for second in (0, 179, 180, 540, 719):
+            expected[second // INTERVAL_SECONDS] += 1
+        self.assertEqual([len(batch) for batch in intervals], expected)
         self.assertTrue(all(e["interval"] == n and e["run_id"] == "test"
                             for n, batch in enumerate(intervals, 1) for e in batch))
 
-    def test_empty_live_session_completes_four_intervals(self):
+    def test_empty_live_session_completes_configured_intervals(self):
         from unittest.mock import MagicMock
         clock = [0.0]
         control = iter([[{"T":"success","msg":"connected"}], [{"T":"success","msg":"authenticated"}],
@@ -77,13 +80,13 @@ class SessionChecks(unittest.TestCase):
                 patch.object(producer.time, "monotonic", side_effect=lambda: clock[0]):
             (Path(tmp) / "ready").touch()
             producer.run()
-        self.assertEqual(batches, [[], [], [], []])
-        self.assertEqual(clock[0], 720)
+        self.assertEqual(batches, [[] for _ in range(INTERVALS)])
+        self.assertEqual(clock[0], DURATION.total_seconds())
 
     def test_session_job_shapes(self):
         from scripts import cluster, monitor
         for mode in ("live", "historical", "download-history"):
-            with self.subTest(mode=mode), patch.object(cluster, "kube", return_value='{"metadata":{"uid":"abc"}}') as kube, patch.object(monitor, "observe") as observe, patch("session_launcher.clear_finished"):
+            with self.subTest(mode=mode), patch.object(cluster, "kube", return_value='{"metadata":{"uid":"abc"}}') as kube, patch.object(monitor, "observe") as observe, patch("session_launcher.clear_finished"), patch("session_launcher.prepare_capture", return_value="test.jsonl.gz"):
                 launch(mode, ORIGIN)
                 obj = json.loads(kube.call_args.kwargs["data"])
                 pod = obj["spec"]["template"]["spec"]

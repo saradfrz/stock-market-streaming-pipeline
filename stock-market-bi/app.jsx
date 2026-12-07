@@ -1,8 +1,7 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Chart, useVisibleMinutes} from './charts.jsx';
+import {Chart} from './charts.jsx';
 import './style.css';
-import {WindowExplorer} from './window.jsx';
 
 function useSnapshot() {
   const [data, setData] = useState(null);
@@ -37,11 +36,11 @@ function useSnapshot() {
 }
 
 const silver = [['event_time_raw','Event time (UTC)'],['symbol','Symbol'],['exchange','Exchange'],['id','Trade ID'],['price','Price'],['size','Shares'],['tape','Tape']];
-const gold = [['event_time_raw','Window end (UTC)'],['window_start','Window start (UTC)'],['id','Trade ID'],['exchange','Exchange'],['trade_count','Trades'],['mean_10','Mean price'],['vwap','10-trade VWAP'],['open','Open'],['high','High'],['low','Low'],['close','Close']];
+const gold = [['window_start','Window start (UTC)'],['window_end','Window end (UTC)'],['trade_count','Trades'],['volume','Shares'],['mean_price','Mean price'],['vwap','VWAP'],['open','Open'],['high','High'],['low','Low'],['close','Close']];
 function Records({title,cols,rows,empty}) {
   return <section className="panel"><div className="cardhead"><h2>{title}</h2><small>Latest {rows.length} of up to 100</small></div>
     <div className="scroll"><table><thead><tr>{cols.map(([k,label])=><th key={k}>{label}</th>)}</tr></thead>
-    <tbody>{rows.map(r=><tr key={JSON.stringify([r.symbol,r.event_time_raw,r.exchange,r.id])}>{cols.map(([k])=><td key={k}>{r[k]??'—'}</td>)}</tr>)}</tbody></table></div>
+    <tbody>{rows.map(r=><tr key={JSON.stringify([r.symbol,r.event_time_raw,r.exchange,r.id,r.window_start,r.window_end])}>{cols.map(([k])=><td key={k}>{r[k]==null?'—':['price','mean_price','vwap','open','high','low','close'].includes(k)?Number(r[k]).toFixed(5):r[k]}</td>)}</tr>)}</tbody></table></div>
     {!rows.length && <p className="empty">{empty}</p>}</section>;
 }
 
@@ -58,18 +57,16 @@ function Clock() {
 }
 
 function Dashboard({data}) {
-  const bars = data?.bars || empty;
-  const visible = useVisibleMinutes(bars);
-  const windows = (data?.windows || empty).filter(w => visible.length && w.minute <= visible.at(-1).minute);
+  const windows = [...(data?.gold || empty)].reverse();
   return <>
-    <Chart metric="ohlc" rows={visible}/>
-    <WindowExplorer members={data?.members || empty} gold={data?.gold || empty} warning={data?.goldWarning}/>
-    <div className="pair"><Chart metric="trade_count" rows={visible}/><Chart metric="vwap" rows={visible}/>
-    <Chart metric="mean" rows={windows}/><Chart metric="weighted" rows={windows}/></div>
+    <Chart metric="ohlc" rows={windows}/>
+    <div className="pair"><Chart metric="trade_count" rows={windows}/><Chart metric="volume" rows={windows}/>
+    <Chart metric="mean_price" rows={windows}/><Chart metric="vwap" rows={windows}/></div>
     <Records title="Silver trades" cols={silver} rows={data?.silver || empty} empty="Waiting for committed Silver trades."/>
-    <Records title="Gold rolling windows" cols={gold} rows={data?.gold || empty} empty={data?.goldWarning || 'Waiting for committed ten-trade windows.'}/>
+    <Records title="Gold · native Structured Streaming (60s / 15s slide)" cols={gold} rows={data?.gold || empty} empty={data?.goldWarning || 'Waiting for committed event-time windows.'}/>
   </>;
 }
+
 function App() {
   const {data,error,progress} = useSnapshot();
   const latest = data?.gold?.[0];
@@ -80,19 +77,20 @@ function App() {
       <div className="instrument">
         <p className="masthead">Market Pulse</p>
         <h1>{symbol}</h1>
-        <p className="header-note">Trade prices and volume, minute by minute.</p>
+        <p className="header-note">Overlapping 60-second event-time windows · 15-second slide. Values can change as late trades arrive.</p>
       </div>
       <div className="quote">
-        <p className="metric-label">10-trade VWAP</p>
+        <p className="metric-label">Latest window VWAP</p>
         <div className="quote-price">{hasVWAP ? price.toFixed(5) : '—'} {hasVWAP && <small>USD</small>}</div>
         <p className="header-note">{hasVWAP
-          ? 'Window ending ' + latest.event_time_raw.slice(0, 19).replace('T', ' ') + ' UTC'
+          ? 'Window ending ' + latest.window_end.slice(0, 19).replace('T', ' ') + ' UTC'
           : data?.goldWarning ? 'Gold data unavailable.' : 'Waiting for a trading window.'}</p>
       </div>
       <Clock/>
     </header>
     <div className="status"><span><b className={error?'warn':''}/> {error?'Refresh failed':progress || (data?'Connected to Delta':'Connecting to Delta…')}</span>
       <span>Refresh every 60s{data && ' · Last read '+data.checked.slice(11,19)+' UTC'}</span></div>
+    {data?.goldWarning && <p role="alert">{data.goldWarning}</p>}
     {error && <p role="alert">{error} {data?'Showing the last successful read.':''}</p>}
     <Dashboard data={data}/>
   </main>;

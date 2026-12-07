@@ -1,43 +1,13 @@
-"""Drain bounded Kafka and Delta snapshots in the shared Spark driver."""
-from settings import SYMBOL
-import csv
-import os
-import tempfile
+"""Drain bounded streaming queries in the shared Spark driver."""
 import time
 from session import INTERVALS
 from pathlib import Path
-from pyspark.sql import functions as F
 from bronze.build import kafka_rows
 from common import drain
-from silver.build import KEY, clean
-from gold.minutes import bars
+from silver.build import clean
 from gold.build import build as refresh_gold
 
 STATUS = Path("/session-status")
-
-
-def interval_bars(raw, trades, run_id, index):
-    """Return one-minute bars for trades belonging to a session interval."""
-    received = raw.filter((F.get_json_object("payload", "$.run_id") == run_id)
-                          & (F.get_json_object("payload", "$.interval") == str(index)))
-    keys = clean(received).select(*KEY)
-    selected = trades.join(keys, KEY, "left_semi")
-    return bars(selected).orderBy("minute_utc").withColumn(
-        "minute_utc", F.date_format("minute_utc", "yyyy-MM-dd'T'HH:mm:ss'Z'"))
-
-def write_csv(frame, blob):
-    """Write a Spark frame to Azure Blob Storage as CSV and return row count."""
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="") as out:
-        writer = csv.writer(out, lineterminator="\n")
-        writer.writerow(frame.columns)
-        count = 0
-        for row in frame.toLocalIterator():
-            writer.writerow(row)
-            count += 1
-        out.flush()
-        blob.getProperties().setContentType("text/csv; charset=utf-8")
-        blob.uploadFromFile(out.name)
-    return count
 
 
 def build(spark, paths):
@@ -61,7 +31,7 @@ def build(spark, paths):
         drain(rows, paths, "bronze")
         drain(silver, paths, "silver")
         if closed:
-            print(f"[GOLD] interval={index} checking rolling ten-trade result", flush=True)
+            print(f"[GOLD] interval={index} checking native event-time windows", flush=True)
             updated = refresh_gold(spark, paths)
             print(f"[GOLD] interval={index} {'refreshed' if updated else 'already current'}", flush=True)
             index += 1
