@@ -1,10 +1,10 @@
 from settings import SYMBOL
 import os
-from pyspark.sql import SparkSession
 
 
 def session(layer):
     """Create the configured Spark session and storage paths for a workload layer."""
+    from pyspark.sql import SparkSession
     host = os.environ["LAKE_ACCOUNT"] + ".dfs.core.windows.net"
     spark = (SparkSession.builder.appName("market-" + layer)
              .config("spark.sql.session.timeZone", "UTC")
@@ -32,4 +32,13 @@ def drain(frame, paths, layer, initialize=False):
         print(f"[{layer.upper()}] batch={entry['batchId']} inputRows={entry['numInputRows']} "
               f"durationMs={entry.get('batchDuration', '-')}", flush=True)
 
+
+def start_stream(frame, paths, layer, output_mode="append"):
+    """Keep a streaming Delta sink active until the session is stopped."""
+    dest = paths["data"] + "/" + layer
+    frame.sparkSession.createDataFrame([], frame.schema).write.format("delta").mode("ignore").save(dest)
+    return (frame.writeStream.format("delta").queryName("session_" + layer)
+            .outputMode(output_mode)
+            .option("checkpointLocation", paths["checkpoints"] + "/" + layer)
+            .trigger(processingTime="1 second").start(dest))
 

@@ -2,7 +2,7 @@
 
 ## 5. Watch the session in the local BI dashboard
 
-Keep the pipeline running in the first PowerShell window. In a **second window**, start the React dashboard. It reads the committed Delta tables directly from Azure and refreshes every 60 seconds. You can also open it after a session finishes, while the storage account still exists.
+Keep the continuous live pipeline running in the first PowerShell window. In a **second window**, start the React dashboard. It reads the committed Delta tables directly from Azure and checks for updates every second, displaying new Gold data when a commit is available. You can also open it after a session finishes, while the storage account still exists.
 
 ### First-time setup
 

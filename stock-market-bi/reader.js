@@ -29,7 +29,7 @@ export function createReader(db, scan, symbol) {
     return result.getRowObjectsJson();
   }
   return async function snapshot(report = () => {}) {
-    const result = {symbol, silver: [], gold: [], checked: new Date().toISOString()};
+    const result = {symbol, silver: [], gold: []};
     report('Silver: reading committed trades');
     await db.run(`CREATE OR REPLACE TEMP TABLE trades AS
       SELECT symbol,event_time,event_time_raw,exchange,trade_id,price,size,tape

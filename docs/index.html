@@ -1,0 +1,2515 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>Market Pulse · Developer onboarding</title>
+<link href="css/styles.css" rel="stylesheet"/>
+<link href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101317'/%3E%3Cpath d='M8 14v12M24 4v16' fill='none' stroke='%2322aae6' stroke-width='2'/%3E%3Cpath d='M16 9v15' fill='none' stroke='%23ed90af' stroke-width='2'/%3E%3Cpath d='M5 18h6v6H5zM21 7h6v9h-6z' fill='%2322aae6'/%3E%3Crect x='13' y='12' width='6' height='8' rx='.5' fill='%23101317' stroke='%23ed90af' stroke-width='2'/%3E%3C/svg%3E" rel="icon" sizes="any" type="image/svg+xml"/>
+</head>
+<body>
+<main>
+<div hidden="" id="loadError" role="alert"></div>
+<!-- React mounts the navigation above the active slide. -->
+<div id="navigation"></div>
+<!-- Slides -->
+<section aria-label="Slide 1" class="slide" id="slide-1">
+<div class="image-crop"><img alt="" data-expand="false" data-image="cover" src="assets/cover.jpg"/></div>
+<div class="cover-body">
+<p class="eyebrow s1-eyebrow">Onboarding session</p>
+<h1>
+<span class="subject">Mercado de Ações</span>
+            Streaming Pipeline <br/>
+            com Kafka e <em>Spark</em>
+</h1>
+<div class="content"></div>
+<footer class="cover-foot">
+<p>
+              Pipeline no AKS com Kafka e Spark processa negociações de ações ao vivo ou históricas e gera métricas em janelas móveis para Delta Lake, CSV e BI local.
+            </p>
+<div>
+<small>Prepared for</small><strong>Startup ONE Team</strong>
+</div>
+</footer>
+</div>
+</section>
+<section aria-label="Slide 2" class="slide" hidden="" id="slide-2">
+<header class="objective" lang="pt-BR">
+<h1>Objetivo</h1>
+<p>
+            Construimos uma plataforma de dados para executar um pipeline de streaming para
+            processar dados de negociações de uma ação da bolsa de valores,
+            obtidos por meio da <a href="https://app.alpaca.markets/">API da Alpaca (<a href="https://docs.alpaca.markets/us/docs/getting-started">docs</a>).
+          </a></p>
+<h3>A fonte</h3>
+<p>
+            A conta <b>Alpaca Paper Only</b> permite utilizar todos os recursos da API da Alpaca e executar algoritmos de negociação exclusivamente no ambiente de simulação (paper trading). Nessa modalidade de conta, o recebimento e o uso de dados de mercado restringem-se aos dados fornecidos pela IEX. Os dados são disponibilizados gratuitamente e atualizados em tempo real.
+          </p>
+<h3>Modos de execução</h3>
+<ul>
+<li>
+<strong>Ao vivo:</strong> o pipeline consome as negociações em
+              tempo real durante o pregão.
+            </li>
+<li>
+<strong>Histórico:</strong> o pipeline reproduz as negociações
+              registradas em um arquivo baixado previamente, o que permite
+              executá-lo mesmo com a bolsa fechada.
+            </li>
+</ul>
+<h3>Processamento</h3>
+<p>
+          O <b>Apache Spark Structured Streaming</b> consome os eventos disponibilizados pelo <b>Kafka</b> e os persiste na camada <b>Bronze</b> do Delta Lake, preservando os dados brutos e seus metadados. Na camada <b>Silver</b>, os registros passam por operações de desserialização, tipagem, validação e deduplicação, utilizando processamento incremental em micro-batches e checkpoints para controle do progresso.
+          <br/><br/>
+          Na camada <b>Gold</b>, o Spark lê a Silver incrementalmente e aplica janelas temporais nativas de 60 segundos, deslocadas a cada 15 segundos, para calcular <b>indicadores financeiros</b>, como média móvel, VWAP e OHLC. Os resultados são persistidos em tabelas Delta Lake, disponibilizados para download em formato CSV e apresentados em um dashboard interativo desenvolvido em React, hospedado localmente.
+          </p>
+<h3>Consulta aos dados</h3>
+<p>Os dados processados podem ser consultados de três formas:</p>
+<ul>
+<li>
+<strong>Delta Lake:</strong> consultas SQL às tabelas do pipeline.
+            </li>
+<li><strong>CSV:</strong> arquivos disponíveis para download.</li>
+<li>
+<strong>BI:</strong> visualização dos dados em um portal
+              desenvolvido em React e executado localmente
+              (<code>localhost</code>).
+            </li>
+</ul>
+</header>
+</section>
+<section aria-label="Slide 3" class="slide" hidden="" id="slide-3">
+<header class="objective" lang="pt-BR">
+<h1>Arquitetura geral</h1>
+<p> A plataforma de dados deste trabalho foi projetada para executar no <b>Azure Kubernetes Service</b> (AKS). Um contêiner executa uma aplicação Python responsável pela aquisição de dados por meio da API da Alpaca Markets e pela publicação dos eventos no <b>Apache Kafka</b>. O <b>Apache Spark</b> processa e valida os registros de negociação, calculando métricas financeiras em janelas deslizantes. Os resultados são disponibilizados para consulta em tabelas Delta Lake, exportação em formato CSV e visualização em um painel de BI local desenvolvido em React.</p>
+</header>
+<div class="panel content">
+<figure class="content-image">
+<img alt="Arquitetura simplificada com janelas de 60 s e avanço de 15 s" data-image="architecture_summary" src="assets/PT/architecture-overview.png"/>
+</figure>
+<div class="cards cols0"></div>
+</div>
+</section>
+<section aria-label="Slide 4" class="slide" hidden="" id="slide-4">
+<header class="objective" lang="pt-BR">
+<h1>Arquitetura detalhada</h1>
+<h3>Infraestrutura como Código (IaC)</h3>
+<p>A utilização do <b>Terraform</b> permite automatizar o provisionamento e a destruição da infraestrutura na Azure, garantindo padronização, reprodutibilidade e controle de custos. Os recursos são definidos de forma declarativa, permitindo que o Terraform identifique e execute as operações necessárias para atingir o <b>estado desejado da infraestrutura</b>.</p>
+<h3>Orquestração de contêineres</h3>
+<p>O <b>Azure Kubernetes Service (AKS)</b> é responsável pela execução e pelo gerenciamento dos componentes da aplicação. Os serviços são organizados em <b>pods</b>, unidades de execução que encapsulam um ou mais contêineres. Essa estrutura permite isolar as responsabilidades de <b>aquisição, mensageria e processamento de dados</b>, gerenciando o ciclo de vida, os recursos computacionais e a comunicação entre os componentes.</p>
+<br/>
+<br/>
+</header>
+<div class="panel content">
+<figure class="content-image">
+<img alt="Fluxo de dados de trade com Gold Structured Streaming e exportação CSV versionada" data-image="architecture" src="assets/PT/architecture-detailed.png"/>
+</figure>
+<div class="cards cols0"></div>
+</div>
+</section>
+<section aria-label="Slide 5" class="slide" hidden="" id="slide-5" lang="pt-BR">
+<header class="objective"><h1><span class="accent">Arquitetura Medallion: </span>Modelagem de dados</h1><p>O pipeline organiza os dados em três tabelas Delta Lake: <b>Bronze</b> preserva mensagens do Kafka, <b>Silver</b> representa negociações validadas e <b>Gold</b> representa agregações temporais de 60 segundos com deslocamento de 15 segundos. A relação entre as tabelas é de linhagem de transformação, não de chaves estrangeiras impostas pelo banco.</p></header>
+<div class="panel content"><figure class="content-image"><img alt="Modelo lógico Bronze, Silver e Gold temporal com granularidade, campos e chaves" data-image="medallion_model" src="assets/PT/medallion-model.png"/></figure><div class="cards cols0"></div></div>
+</section>
+<section aria-label="Slide 6" class="slide medallion-slide layer-bronze" hidden="" id="slide-6" lang="pt-BR">
+<header class="layer-header">
+<div>
+<h1><span class="accent">Arquitetura Medallion:</span> Camada Bronze</h1>
+<p class="layer-subtitle">Ingestão e persistência dos dados brutos</p>
+<p class="layer-description">
+              Consome incrementalmente as mensagens do Apache Kafka e persiste
+              os eventos brutos em Delta Lake, preservando o conteúdo original
+              e os metadados de ingestão.
+            </p>
+</div>
+</header>
+<div class="medallion-content">
+<div class="layer-columns">
+<section class="layer-panel">
+<h2>Fluxo de processamento</h2>
+<div aria-label="Fluxo Bronze" class="layer-flow">
+<span>Apache Kafka</span><b aria-hidden="true">→</b>
+<span>Spark Structured Streaming</span><b aria-hidden="true">→</b>
+<span>Extração dos metadados</span><b aria-hidden="true">→</b>
+<span>Payload binário em string</span><b aria-hidden="true">→</b>
+<span>Delta Lake Bronze</span>
+</div>
+<div class="layer-callout">
+                O payload JSON original é armazenado como string; esta camada
+                não aplica regras de negócio.
+              </div>
+<h2>Offset inicial e limite incremental</h2>
+<pre class="layer-code"><code><span class="code-call">.option</span>(<span class="code-string">"startingOffsets"</span>, <span class="code-string">"earliest"</span>)
+<span class="code-call">.option</span>(<span class="code-string">"maxOffsetsPerTrigger"</span>, <span class="code-number">50000</span>)</code></pre>
+<h2>Conceitos-chave</h2>
+<ul class="layer-list">
+<li>Micro-batches incrementais e modo append.</li>
+<li>Dados originais e metadados do Kafka preservados.</li>
+<li>Checkpoint permite recuperar o progresso da consulta.</li>
+</ul>
+</section>
+<section class="layer-panel">
+<h2>Estrutura dos dados</h2>
+<table class="layer-table">
+<thead><tr><th>Campo</th><th>Descrição</th></tr></thead>
+<tbody>
+<tr><td><code>topic</code></td><td>Tópico Kafka de origem</td></tr>
+<tr><td><code>partition</code></td><td>Partição de origem</td></tr>
+<tr><td><code>offset</code></td><td>Posição da mensagem na partição</td></tr>
+<tr><td><code>kafka_timestamp</code></td><td>Timestamp da mensagem no Kafka</td></tr>
+<tr><td><code>kafka_key</code></td><td>Chave da mensagem</td></tr>
+<tr><td><code>payload</code></td><td>Conteúdo original em JSON</td></tr>
+</tbody>
+</table>
+<h2>Configurações de processamento</h2>
+<table class="layer-table">
+<tbody>
+<tr><th>Motor</th><td>Spark Structured Streaming</td></tr>
+<tr><th>Trigger</th><td><span class="copy-pt">Live: <code>processingTime="1 second"</code>; operações finitas: <code>availableNow</code></span><span class="copy-en">Live: <code>processingTime="1 second"</code>; finite operations: <code>availableNow</code></span></td></tr>
+<tr><th>Escrita / formato</th><td>Append / Delta Lake</td></tr>
+<tr><th>Progresso</th><td>Checkpoint</td></tr>
+<tr><th>Offset inicial</th><td><code>earliest</code></td></tr>
+<tr><th>Limite por micro-batch</th><td>50.000 offsets</td></tr>
+</tbody>
+</table>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>bronze/build.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 7" class="slide medallion-slide layer-silver" hidden="" id="slide-7" lang="pt-BR">
+<header class="layer-header">
+<div>
+<h1><span class="accent">Arquitetura Medallion: </span>Camada Silver</h1>
+<p class="layer-subtitle">Estruturação, validação e qualidade dos dados</p>
+<p class="layer-description">
+              Transforma eventos brutos da Bronze em registros estruturados de
+              negociação, aplicando schema explícito, conversão de tipos,
+              validação e deduplicação.
+            </p>
+</div>
+</header>
+<div class="medallion-content">
+<div class="layer-columns">
+<section class="layer-panel">
+<h2>Fluxo de transformação</h2>
+<div aria-label="Fluxo Silver" class="layer-flow">
+<span>Delta Lake Bronze</span><b aria-hidden="true">→</b>
+<span>Desserialização JSON</span><b aria-hidden="true">→</b>
+<span>Aplicação do schema</span><b aria-hidden="true">→</b>
+<span>Conversão de tipos</span><b aria-hidden="true">→</b>
+<span>Validação</span><b aria-hidden="true">→</b>
+<span>Deduplicação</span><b aria-hidden="true">→</b>
+<span>Delta Lake Silver</span>
+</div>
+<h2>Chave de deduplicação</h2>
+<pre class="layer-code"><code><span class="code-keyword">KEY</span> = [
+    <span class="code-string">"symbol"</span>,
+    <span class="code-string">"event_time_raw"</span>,
+    <span class="code-string">"exchange"</span>,
+    <span class="code-string">"trade_id"</span>
+]</code></pre>
+<h2>Processamento</h2>
+<table class="layer-table">
+<tbody>
+<tr><th>Motor / trigger</th><td><span class="copy-pt">Spark Structured Streaming; live usa <code>processingTime="1 second"</code></span><span class="copy-en">Spark Structured Streaming; live uses <code>processingTime="1 second"</code></span></td></tr>
+<tr><th>Escrita / formato</th><td>Append / Delta Lake</td></tr>
+<tr><th>Progresso</th><td>Checkpoint</td></tr>
+</tbody>
+</table>
+</section>
+<section class="layer-panel">
+<h2>Schema e qualidade</h2>
+<div class="silver-tables">
+<table class="layer-table">
+<caption>Schema de saída</caption>
+<thead><tr><th>Campo</th><th>Tipo</th></tr></thead>
+<tbody>
+<tr><td><code>symbol</code></td><td>String</td></tr>
+<tr><td><code>event_time_raw</code></td><td>String</td></tr>
+<tr><td><code>event_time</code></td><td>Timestamp</td></tr>
+<tr><td><code>trade_id</code></td><td>Long</td></tr>
+<tr><td><code>exchange</code></td><td>String</td></tr>
+<tr><td><code>price</code></td><td>Decimal(20,8)</td></tr>
+<tr><td><code>size</code></td><td>Long</td></tr>
+<tr><td><code>tape</code></td><td>String</td></tr>
+<tr><td><code>conditions</code></td><td>Array[String]</td></tr>
+</tbody>
+</table>
+<table class="layer-table">
+<caption>Regras de validação</caption>
+<thead><tr><th>Campo</th><th>Regra</th></tr></thead>
+<tbody>
+<tr><td><code>symbol</code></td><td>Ativo configurado</td></tr>
+<tr><td><code>event_time_raw</code></td><td>Formato UTC válido</td></tr>
+<tr><td><code>event_time</code></td><td>Timestamp não nulo</td></tr>
+<tr><td><code>trade_id</code></td><td>Identificador não nulo</td></tr>
+<tr><td><code>exchange</code></td><td>Não nulo nem vazio</td></tr>
+<tr><td><code>price</code></td><td>Maior que zero</td></tr>
+<tr><td><code>size</code></td><td>Maior que zero</td></tr>
+<tr><td>Chave composta</td><td>Registro único</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+<aside class="precision-note">
+<strong>Precisão temporal</strong>
+<span><code>event_time_raw</code> preserva nanossegundos; <code>event_time</code> tem precisão de microssegundos no Spark. Manter o valor original distingue e ordena negociações ocorridas no mesmo microssegundo.</span>
+</aside>
+<div class="source"><b>Referência</b> <code>silver/build.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 8" class="slide medallion-slide layer-gold" hidden="" id="slide-8" lang="pt-BR"><header class="layer-header"><h1><span>Arquitetura Medallion: Camada Gold</span></h1><p><span>Agregação com estado em janelas temporais nativas do Spark Structured Streaming; cada janela contém os trades de 60 segundos de event time e começa a cada 15 segundos.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Fluxo de streaming</span></h2><div class="layer-flow"><span>Delta Silver</span><b aria-hidden="true">→</b><span>readStream</span><b aria-hidden="true">→</b><span>Janela + ativo</span><b aria-hidden="true">→</b><span>writeStream</span><b aria-hidden="true">→</b><span>Delta Gold</span></div><pre class="layer-code"><code>F.window("event_time", "60 seconds", "15 seconds")</code></pre><table class="layer-table"><tbody><tr><th><span>Duração</span></th><td><span>60 segundos</span></td></tr><tr><th><span>Deslocamento</span></th><td><span>15 segundos</span></td></tr><tr><th><span>Granularidade</span></th><td><span>Uma linha por ativo, início e fim</span></td></tr><tr><th><span>Modo</span></th><td><span>Complete; sem watermark</span></td></tr><tr><th><span>Checkpoint</span></th><td><span>gold_streaming</span></td></tr></tbody></table><p><span>Cada trade pertence a quatro janelas sobrepostas. As contagens não são fixas; janelas podem mudar com eventos atrasados.</span></p></section><section class="layer-panel"><h2><span>Indicadores financeiros</span></h2><table class="layer-table"><tbody><tr><th><span>trade_count</span></th><td><span>Quantidade de negociações</span></td></tr><tr><th><span>volume</span></th><td><span>Quantidade de ações (Σ size)</span></td></tr><tr><th><span>mean_price</span></th><td><span>Média aritmética dos preços</span></td></tr><tr><th><span>vwap</span></th><td><span>Σ(price × size) / Σ size</span></td></tr><tr><th><span>OHLC</span></th><td><span>Primeiro, maior, menor e último preço</span></td></tr></tbody></table><h2><span>Janelas sobrepostas</span></h2><div class="time-window-demo"><div id="timeWindowRows"></div><label><span>Início da janela (segundos)</span> <input id="frameEnd" max="45" min="0" step="15" type="range" value="15"/></label><div id="frameInfo"></div></div><p><span>As janelas são [início, fim); o gráfico ilustra intervalos, não uma contagem de trades.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/gold/build.py</code></div></div></section>
+<section aria-label="Slide 9" class="slide" hidden="" id="slide-9" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Orquestração: </span>main.py</h1>
+<p><strong>Interface de execução e gerenciamento da plataforma</strong></p>
+<p>
+              Centraliza os comandos operacionais da plataforma, delegando a criação
+              da infraestrutura, a implantação dos workloads e a execução do pipeline
+              aos módulos especializados.
+            </p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de execução</h2>
+<div aria-label="Fluxo de execução do main.py" class="layer-flow">
+<span>Comando CLI</span><b aria-hidden="true">→</b>
+<span>main()</span><b aria-hidden="true">→</b>
+<span>parse()</span><b aria-hidden="true">→</b>
+<span>execute()</span><b aria-hidden="true">→</b>
+<span>Validação Azure</span><b aria-hidden="true">→</b>
+<span>Seleção da ação</span><b aria-hidden="true">→</b>
+<span>Módulo responsável</span>
+</div>
+<pre class="layer-code"><code>def main():
+    execute(parse())
+
+if __name__ == "__main__":
+    main()</code></pre>
+<h2>Principais funções</h2>
+<table class="layer-table">
+<tbody>
+<tr>
+<th>parse()</th>
+<td>Interpreta comandos e argumentos utilizando argparse.</td>
+</tr>
+<tr>
+<th>execute()</th>
+<td>Valida o ambiente e direciona a execução conforme a ação solicitada.</td>
+</tr>
+<tr>
+<th>infra()</th>
+<td>Aciona os scripts PowerShell responsáveis pelas operações Terraform.</td>
+</tr>
+<tr>
+<th>history()</th>
+<td>Gerencia a captura e a transferência de arquivos históricos.</td>
+</tr>
+<tr>
+<th>main()</th>
+<td>Conecta a interpretação dos argumentos à execução da ação.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section class="layer-panel">
+<h2>Comandos operacionais</h2>
+<table class="layer-table">
+<tbody>
+<tr>
+<th><code>plan</code></th>
+<td>Visualizar as alterações de infraestrutura previstas pelo Terraform.</td>
+</tr>
+<tr>
+<th><code>create</code></th>
+<td>Provisionar a infraestrutura e inicializar os recursos Kubernetes.</td>
+</tr>
+<tr>
+<th><code>create-storage</code></th>
+<td>Provisionar somente a infraestrutura de armazenamento.</td>
+</tr>
+<tr>
+<th><code>deploy</code></th>
+<td>Publicar uma nova versão dos workloads no cluster.</td>
+</tr>
+<tr>
+<th><code>ready</code></th>
+<td>Verificar a disponibilidade dos componentes da plataforma.</td>
+</tr>
+<tr>
+<th><code>live</code></th>
+<td>Executar o pipeline consumindo negociações em tempo real.</td>
+</tr>
+<tr>
+<th><code>historical</code></th>
+<td>Executar o pipeline reproduzindo negociações históricas.</td>
+</tr>
+<tr>
+<th><code>download-history</code></th>
+<td>Capturar negociações históricas e armazená-las no Azure.</td>
+</tr>
+<tr>
+<th><code>watch</code></th>
+<td>Acompanhar os logs e eventos da execução.</td>
+</tr>
+<tr>
+<th><code>maintenance</code></th>
+<td>Executar operações auxiliares ou camadas individualmente.</td>
+</tr>
+<tr>
+<th><code>destroy</code></th>
+<td>Remover a infraestrutura provisionada pelo projeto.</td>
+</tr>
+</tbody>
+</table>
+<h2>Decisões de implementação</h2>
+<ul class="layer-list">
+<li>Centralizar a operação em uma única interface CLI.</li>
+<li>Validar a assinatura Azure antes das operações principais.</li>
+<li>Utilizar uma configuração Kubernetes temporária.</li>
+<li>Separar a orquestração da lógica de processamento.</li>
+<li>Permitir a execução independente das camadas para manutenção.</li>
+</ul>
+</section>
+</div>
+<div aria-label="Módulos de orquestração" class="consumption-paths">
+<div>
+<strong>scripts/infra.ps1</strong>
+<span>Infraestrutura e Terraform</span>
+</div>
+<div>
+<strong>scripts/cluster.py</strong>
+<span>Gerenciamento Kubernetes</span>
+</div>
+<div>
+<strong>session_launcher.py</strong>
+<span>Execução dos Jobs</span>
+</div>
+<div>
+<strong>scripts/monitor.py</strong>
+<span>Monitoramento e logs</span>
+</div>
+</div>
+<div class="source">
+<b>Referência</b> <code>main.py</code>
+</div>
+</div>
+</section>
+<section aria-label="Slide 10" class="slide orchestration-slide" hidden="" id="slide-10" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kubernetes: </span>Organização da execução</h1>
+<p>O <b>Kubernetes</b> é uma plataforma de orquestração de contêineres. A partir de manifestos declarativos, distribui os pods entre os nós disponíveis, controla recursos computacionais, conectividade e ciclo de vida das aplicações. Neste projeto, o serviço gerenciado <b>AKS</b> disponibiliza um cluster com um nó de trabalho.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Unidades de execução</h2>
+<table class="layer-table">
+<tbody>
+<tr><th>Cluster</th><td>Conjunto de nós gerenciados pelo Kubernetes.</td></tr>
+<tr><th>Nó (node)</th><td>Máquina virtual que fornece CPU e memória para os pods.</td></tr>
+<tr><th>Pod</th><td>Menor unidade agendável; reúne um ou mais contêineres no mesmo nó, com rede compartilhada e possibilidade de compartilhar volumes.</td></tr>
+<tr><th>Contêiner</th><td>Ambiente isolado de execução criado a partir de uma imagem com aplicação e dependências.</td></tr>
+<tr><th>Job</th><td>Controla a execução de uma tarefa finita até sua conclusão ou falha.</td></tr>
+<tr><th>StatefulSet</th><td>Mantém o pod Kafka com identidade estável e armazenamento persistente.</td></tr>
+</tbody>
+</table>
+<h2>Organização neste projeto</h2>
+<div aria-label="Hierarquia dos recursos Kubernetes" class="layer-flow">
+<span>AKS</span><b aria-hidden="true">→</b>
+<span>1 nó de trabalho</span><b aria-hidden="true">→</b>
+<span>Pods</span><b aria-hidden="true">→</b>
+<span>Contêineres</span>
+</div>
+<p class="layer-inline-note">Kafka permanece ativo entre as sessões. Producer e Spark são contêineres temporários do Job <code>market-session</code>.</p>
+</section>
+<section class="layer-panel">
+<h2>Pods e contêineres por comando</h2>
+<table class="layer-table">
+<thead><tr><th>Comando</th><th>Contêineres da sessão</th><th>Pods totais</th><th>Contêineres totais</th></tr></thead>
+<tbody>
+<tr><td><code>live</code></td><td>Producer + Spark</td><td>2</td><td>3</td></tr>
+<tr><td><code>historical</code></td><td>Producer + Spark</td><td>2</td><td>3</td></tr>
+<tr><td><code>download-history</code></td><td>Producer (captura)</td><td>2</td><td>2</td></tr>
+<tr><td><code>destroy</code></td><td>Nenhum</td><td>0*</td><td>0*</td></tr>
+</tbody>
+</table>
+<h2>Estrutura das sessões live e historical</h2>
+<figure class="content-image" style="margin: 0;">
+<img alt="Cluster AKS com um nó de trabalho, um pod Kafka permanente e um pod temporário com os contêineres Producer e Spark e volume compartilhado emptyDir." data-image="kubernetes_structure" src="assets/PT/pods-conteineres.png" style="display: block; width: 100%; height: auto; object-fit: contain;"/>
+</figure>
+<p class="layer-inline-note">No download-history, o Job contém apenas o Producer de captura REST, sem Spark nem publicação de trades no Kafka. O destroy não cria pods: remove o AKS e seus workloads.</p>
+<p class="layer-inline-note">Totais previstos durante uma sessão, incluindo Kafka e excluindo pods de sistema do AKS e Jobs de manutenção. *Zero após a conclusão bem-sucedida do destroy.</p>
+</section>
+</div>
+<div class="source"><b>Referências</b> <code>infra/main.tf · workloads/kafka.yaml · session_launcher.py · scripts/cluster.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 11" class="slide" hidden="" id="slide-11" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kubernetes: </span>Integração com os serviços Azure</h1>
+<p>O <b>Azure Kubernetes Service (AKS)</b> fornece o ambiente de execução do Kafka, Producer e Spark. O Terraform provisiona o cluster e a conta de armazenamento no grupo <code>rg-market-streaming</code>; o AKS gerencia a infraestrutura dos nós no grupo <code>rg-market-streaming-nodes</code>, incluindo computação, discos e conectividade de rede.</p>
+<p>O <b>Azure Data Lake Storage Gen2</b> mantém os dados independentemente do ciclo de vida dos pods: <code>data</code> armazena as tabelas Delta Lake, <code>checkpoints</code> registra o progresso do processamento e <code>exports</code> recebe arquivos históricos, CSV e datamarts. Os workloads acessam o armazenamento por ABFS ou SDK, utilizando a chave da conta disponibilizada pelo Secret <code>lake-access</code>. O Kafka possui um volume persistente próprio, solicitado por PVC.</p>
+</header>
+<div class="panel content">
+<figure class="content-image">
+<img alt="AKS, Resource Groups e ADLS Gen2, incluindo gold_streaming e exportações gold-time-windows" data-image="azure_kubernetes_integration" src="assets/PT/arquitetura_azure.png"/>
+</figure>
+<div class="cards cols0"></div>
+</div>
+</section>
+<section aria-label="Slide 12" class="slide" hidden="" id="slide-12" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Terraform: </span>Infraestrutura como Código</h1>
+<p><strong>Provisionamento declarativo e gerenciamento do ciclo de vida</strong></p>
+<p>O <b>Terraform</b> é uma ferramenta de Infrastructure as Code (IaC) que descreve o estado desejado dos recursos de infraestrutura. Por meio do provider AzureRM, compara a configuração com o estado da infraestrutura, calcula as mudanças necessárias e executa as operações na Azure. Diferentemente do Kubernetes, não é responsável por executar os contêineres do pipeline.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Arquivos da pasta infra/</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>main.tf</code></th><td>Define os recursos Azure, variáveis, provider e outputs.</td></tr>
+<tr><th><code>platform.auto.tfvars.json</code></th><td>Define o tamanho da VM do AKS.</td></tr>
+<tr><th><code>terraform.tfstate</code></th><td>Registra os recursos gerenciados e seus atributos.</td></tr>
+<tr><th><code>terraform.tfstate.backup</code></th><td>Cópia anterior do estado local.</td></tr>
+<tr><th><code>.terraform.lock.hcl</code></th><td>Fixa versões e checksums dos providers.</td></tr>
+<tr><th><code>.terraform/</code></th><td>Diretório gerado com providers instalados.</td></tr>
+</tbody>
+</table>
+<div class="layer-callout">O state pode conter dados sensíveis; deve ser preservado e protegido, não versionado no Git.</div>
+</section>
+<section class="layer-panel">
+<h2>Ciclo de vida da infraestrutura</h2>
+<div aria-label="Fluxo de execução" class="layer-flow">
+<span>main.py</span><b aria-hidden="true">→</b>
+<span>infra.ps1</span><b aria-hidden="true">→</b>
+<span>terraform.ps1</span><b aria-hidden="true">→</b>
+<span>init / validate</span><b aria-hidden="true">→</b>
+<span>plan / apply / destroy</span><b aria-hidden="true">→</b>
+<span>Azure</span>
+</div>
+<h2>Comandos Terraform</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>init</code></th><td>Inicializa o diretório e instala os providers.</td></tr>
+<tr><th><code>validate</code></th><td>Valida a configuração HCL.</td></tr>
+<tr><th><code>plan</code></th><td>Apresenta as mudanças previstas.</td></tr>
+<tr><th><code>apply</code></th><td>Executa as mudanças de infraestrutura.</td></tr>
+<tr><th><code>destroy</code></th><td>Remove os recursos gerenciados.</td></tr>
+</tbody>
+</table>
+<h2>Scripts auxiliares</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>infra.ps1</code></th><td>Entrada das operações de infraestrutura.</td></tr>
+<tr><th><code>terraform.ps1</code></th><td>Valida o state e executa o Terraform.</td></tr>
+<tr><th><code>regions.ps1</code></th><td>Seleciona região compatível com políticas e quotas.</td></tr>
+<tr><th><code>azure.ps1</code></th><td>Executa Azure CLI e valida a assinatura.</td></tr>
+</tbody>
+</table>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>infra/ · scripts/infra.ps1 · scripts/terraform.ps1</code></div>
+</div>
+</section>
+<section aria-label="Slide 13" class="slide" hidden="" id="slide-13" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Terraform: </span>main.tf</h1>
+<p><strong>Definição declarativa dos recursos Azure</strong></p>
+<p>O arquivo <code>infra/main.tf</code>, escrito em <b>HCL (HashiCorp Configuration Language)</b>, define a infraestrutura do projeto e as dependências entre os recursos. O Terraform utiliza o provider AzureRM para criar o Resource Group, a conta ADLS Gen2 e o cluster AKS.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Provider e versões</h2>
+<pre class="layer-code"><code>terraform {
+  required_version = "&gt;= 1.9, &lt; 2.0"
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "= 4.35.0"
+    }
+  }
+}</code></pre>
+<h2>Criação dos três containers de armazenamento</h2>
+<pre class="layer-code"><code>resource "azurerm_storage_container" "filesystem" {
+  for_each              = toset(["data", "checkpoints", "exports"])
+  name                  = each.key
+  storage_account_id    = azurerm_storage_account.lake.id
+  container_access_type = "private"
+}</code></pre>
+<p class="layer-inline-note">O <code>for_each</code> cria um recurso para cada nome da coleção. São containers de armazenamento, não contêineres Kubernetes.</p>
+</section>
+<section class="layer-panel">
+<h2>Recursos e configurações</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>Resource Group</code></th><td><code>rg-market-streaming</code>, região e tags do projeto.</td></tr>
+<tr><th><code>Storage Account</code></th><td>StorageV2 / Standard LRS / HNS habilitado (ADLS Gen2). Acesso público aos containers bloqueado.</td></tr>
+<tr><th><code>Storage containers</code></th><td><code>data</code>, <code>checkpoints</code> e <code>exports</code>, privados.</td></tr>
+<tr><th><code>AKS</code></th><td><code>aks-market-streaming</code>, tier Free, identidade gerenciada e 1 nó.</td></tr>
+<tr><th><code>Rede do AKS</code></th><td>Azure CNI Overlay e Standard Load Balancer para saída.</td></tr>
+<tr><th><code>Role assignment</code></th><td>Permissão Cluster User opcional para service principal.</td></tr>
+</tbody>
+</table>
+<h2>Configuração do nó</h2>
+<pre class="layer-code"><code>default_node_pool {
+    name            = "system"
+    node_count      = 1
+    vm_size         = var.node_vm_size
+    os_disk_type    = "Managed"
+    os_disk_size_gb = 64
+  }</code></pre>
+<p class="layer-inline-note">Os outputs retornam os nomes do cluster e da conta de armazenamento. Os Jobs e o Kafka são implantados posteriormente via Kubernetes.</p>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>infra/main.tf</code></div>
+</div>
+</section>
+<section aria-label="Slide 14" class="slide" hidden="" id="slide-14" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Terraform: </span>platform.auto.tfvars.json</h1>
+<p><strong>Parametrização da capacidade computacional</strong></p>
+<p>O arquivo <code>platform.auto.tfvars.json</code> fornece valores de entrada para as variáveis declaradas em <code>main.tf</code>. Por utilizar o sufixo <code>.auto.tfvars.json</code>, é carregado automaticamente pelo Terraform quando o diretório <code>infra/</code> é utilizado.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Conteúdo do JSON</h2>
+<pre class="layer-code"><code>{"node_vm_size":"Standard_D4s_v4"}</code></pre>
+<h2>Variável declarada em main.tf</h2>
+<pre class="layer-code"><code>variable "node_vm_size" {
+  type = string
+}</code></pre>
+<h2>Aplicação no node pool</h2>
+<pre class="layer-code"><code>default_node_pool {
+    name            = "system"
+    node_count      = 1
+    vm_size         = var.node_vm_size
+    os_disk_type    = "Managed"
+    os_disk_size_gb = 64
+  }</code></pre>
+<p class="layer-inline-note">O JSON define o SKU da VM, não o número de nós, pods, contêineres ou a região Azure.</p>
+</section>
+<section class="layer-panel">
+<h2>Seleção da região</h2>
+<div aria-label="Fluxo de execução" class="layer-flow">
+<span>JSON: node_vm_size</span><b aria-hidden="true">→</b>
+<span>regions.ps1</span><b aria-hidden="true">→</b>
+<span>Políticas Azure</span><b aria-hidden="true">→</b>
+<span>Disponibilidade e quotas</span><b aria-hidden="true">→</b>
+<span>terraform.ps1</span><b aria-hidden="true">→</b>
+<span>var.location</span>
+</div>
+<h2>Como os parâmetros são utilizados</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>node_vm_size</code></th><td>Standard_D4s_v4: tamanho da VM do nó de trabalho.</td></tr>
+<tr><th><code>regions.ps1</code></th><td>Lê o mesmo JSON e consulta a disponibilidade do SKU, restrições e quotas de vCPU.</td></tr>
+<tr><th><code>location</code></th><td>Selecionada pelo script, ou recuperada do state existente.</td></tr>
+<tr><th><code>terraform.ps1</code></th><td>Passa a região ao Terraform por <code>-var=location=...</code>.</td></tr>
+<tr><th><code>node_count</code></th><td>Definido em main.tf como 1; não está no JSON.</td></tr>
+</tbody>
+</table>
+<div class="layer-callout">A alteração do SKU deve considerar custo, quota e capacidade disponível. O próximo plan indica o impacto sobre a infraestrutura existente.</div>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>infra/platform.auto.tfvars.json · infra/main.tf · scripts/regions.ps1 · scripts/terraform.ps1</code></div>
+</div>
+</section>
+<section aria-label="Slide 15" class="slide" hidden="" id="slide-15" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1>Apache Kafka</h1>
+<p><strong>Plataforma de mensageria e streaming de eventos</strong></p>
+<p>O Apache Kafka armazena fluxos de eventos em logs distribuídos, permitindo que produtores e consumidores operem de forma desacoplada. Neste projeto, atua como intermediário entre a aquisição de negociações e o processamento Spark.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de eventos</h2><div aria-label="Fluxo de execução" class="layer-flow">
+<span>Alpaca / histórico</span><b aria-hidden="true">→</b>
+<span>Producer</span><b aria-hidden="true">→</b>
+<span>Tópico Kafka</span><b aria-hidden="true">→</b>
+<span>Spark Consumer</span><b aria-hidden="true">→</b>
+<span>Delta Lake Bronze</span>
+</div><h2>Conceitos fundamentais</h2><table class="layer-table">
+<tbody>
+<tr><th>Producer</th><td>Publica mensagens no tópico.</td></tr>
+<tr><th>Broker</th><td>Recebe, armazena e disponibiliza mensagens.</td></tr>
+<tr><th>Topic</th><td>Fluxo lógico de eventos de um ativo.</td></tr>
+<tr><th>Partition</th><td>Log ordenado de mensagens dentro de um tópico.</td></tr>
+<tr><th>Offset</th><td>Posição de uma mensagem em uma partição.</td></tr>
+<tr><th>Consumer</th><td>Lê mensagens do tópico.</td></tr>
+</tbody>
+</table>
+</section>
+<section class="layer-panel">
+<h2>Kafka no projeto</h2><table class="layer-table">
+<tbody>
+<tr><th>Cluster Kafka</th><td>Um broker e controller KRaft no mesmo contêiner.</td></tr>
+<tr><th>Tópico</th><td>Derivado do ticker: por exemplo, <code>nvda.trades</code>.</td></tr>
+<tr><th>Partições</th><td>1 por tópico criado pelo projeto.</td></tr>
+<tr><th>Replicação</th><td>1; não há alta disponibilidade.</td></tr>
+<tr><th>Persistência</th><td>Volume de 10 GiB para os logs Kafka.</td></tr>
+<tr><th>Consumo</th><td>Spark Structured Streaming, com checkpoints.</td></tr>
+</tbody>
+</table><h2>Por que utilizar Kafka?</h2><ul class="layer-list"><li>Desacoplar aquisição e processamento.</li><li>Manter eventos disponíveis para consumo incremental.</li><li>Reutilizar o mesmo fluxo nos modos live e historical.</li></ul><div class="layer-callout">Kafka não calcula indicadores financeiros; essa responsabilidade pertence ao Spark.</div>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/kafka.yaml · scripts/cluster.py · workloads/bronze/build.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 16" class="slide" hidden="" id="slide-16" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kafka: </span>kafka.yaml</h1>
+<p><strong>Manifesto Kubernetes do broker</strong></p>
+<p>Define o Service e o StatefulSet responsáveis por executar o Kafka no AKS. O manifesto especifica a imagem, as portas, as funções KRaft e o armazenamento persistente.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Recursos Kubernetes</h2><div aria-label="Fluxo de execução" class="layer-flow">
+<span>Service kafka</span><b aria-hidden="true">→</b>
+<span>StatefulSet kafka</span><b aria-hidden="true">→</b>
+<span>Pod kafka-0</span><b aria-hidden="true">→</b>
+<span>Contêiner Kafka</span><b aria-hidden="true">→</b>
+<span>PVC</span>
+</div><pre class="layer-code"><code>kind: StatefulSet
+metadata:
+  name: kafka
+spec:
+  serviceName: kafka
+  replicas: 1</code></pre><h2>Configuração de rede</h2><table class="layer-table">
+<tbody>
+<tr><th>Service</th><td>Headless: <code>clusterIP: None</code>.</td></tr>
+<tr><th>Broker</th><td><code>9092</code>: conexão de produtores e consumidores.</td></tr>
+<tr><th>Controller</th><td><code>9093</code>: coordenação KRaft.</td></tr>
+<tr><th>DNS</th><td><code>kafka.market-streaming.svc.cluster.local</code></td></tr>
+</tbody>
+</table>
+</section>
+<section class="layer-panel">
+<h2>Configuração do broker</h2><table class="layer-table">
+<tbody>
+<tr><th>Imagem</th><td><code>apache/kafka:4.1.2</code></td></tr>
+<tr><th>KRaft</th><td><code>KAFKA_PROCESS_ROLES=broker,controller</code></td></tr>
+<tr><th>Protocolo</th><td>PLAINTEXT, sem TLS configurado no manifesto.</td></tr>
+<tr><th>Replicação interna</th><td>1 para offsets e estado transacional.</td></tr>
+<tr><th>Readiness probe</th><td>Teste TCP na porta 9092 a cada 5 segundos.</td></tr>
+</tbody>
+</table><h2>Persistência</h2><pre class="layer-code"><code>volumeClaimTemplates:
+  - metadata: {name: data}
+    spec:
+      accessModes: [ReadWriteOnce]
+      resources: {requests: {storage: 10Gi}}</code></pre><p class="layer-inline-note">O volume é montado em /data; o Kafka grava seus logs em /data/kafka. Uma única réplica não oferece alta disponibilidade.</p>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/kafka.yaml</code></div>
+</div>
+</section>
+<section aria-label="Slide 17" class="slide" hidden="" id="slide-17" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kafka: </span>cluster.py</h1>
+<p><strong>Implantação do Kafka e criação do tópico</strong></p>
+<p>A função <code>bundle()</code> implanta os recursos definidos em <code>kafka.yaml</code>, aguarda a disponibilidade do StatefulSet e cria o tópico do ativo configurado.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de implantação</h2><div aria-label="Fluxo de execução" class="layer-flow">
+<span>create / deploy</span><b aria-hidden="true">→</b>
+<span>bundle()</span><b aria-hidden="true">→</b>
+<span>kubectl apply</span><b aria-hidden="true">→</b>
+<span>Rollout StatefulSet</span><b aria-hidden="true">→</b>
+<span>kafka-topics.sh</span><b aria-hidden="true">→</b>
+<span>Tópico disponível</span>
+</div><h2>Aplicação do manifesto</h2><pre class="layer-code"><code>kube("apply", "-f", str(work / "kafka.yaml"))
+kube("rollout", "status", "statefulset/kafka",
+     "--timeout=8m")</code></pre><h2>Criação do tópico</h2><pre class="layer-code"><code>kube("exec", "kafka-0", "--",
+     "/opt/kafka/bin/kafka-topics.sh",
+     "--bootstrap-server", "localhost:9092",
+     "--create", "--if-not-exists", "--topic", TOPIC,
+     "--partitions", "1", "--replication-factor", "1")</code></pre>
+</section>
+<section class="layer-panel">
+<h2>Decisões de implantação</h2><table class="layer-table">
+<tbody>
+<tr><th>create</th><td>Provisiona a plataforma e chama bootstrap(), que chama bundle().</td></tr>
+<tr><th>deploy</th><td>Atualiza os workloads por meio de bundle().</td></tr>
+<tr><th>Rollout</th><td>Aguarda até oito minutos pela disponibilidade do StatefulSet.</td></tr>
+<tr><th>Tópico</th><td>Cria apenas se ainda não existir.</td></tr>
+<tr><th>Partições / replicação</th><td>1 / 1 no comando de criação.</td></tr>
+<tr><th>ready()</th><td>Verifica se o StatefulSet tem uma réplica pronta, além dos demais pré-requisitos.</td></tr>
+</tbody>
+</table><div class="layer-callout">Terraform cria o AKS; cluster.py implanta o Kafka dentro do cluster. As sessões reutilizam o broker existente.</div>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>scripts/cluster.py · main.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 18" class="slide" hidden="" id="slide-18" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kafka: </span>settings.py</h1>
+<p><strong>Configuração compartilhada do ativo e do tópico</strong></p>
+<p>Centraliza a seleção do ativo financeiro a partir do <code>config.json</code>, garantindo que implantação, publicação e consumo utilizem o mesmo nome de tópico.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Derivação do tópico</h2><div aria-label="Fluxo de execução" class="layer-flow">
+<span>config.json</span><b aria-hidden="true">→</b>
+<span>SYMBOL</span><b aria-hidden="true">→</b>
+<span>Validação</span><b aria-hidden="true">→</b>
+<span>lower() + .trades</span><b aria-hidden="true">→</b>
+<span>TOPIC</span>
+</div><h2>Trecho do código</h2><pre class="layer-code"><code>CONFIG = Path(os.environ.get("MARKET_CONFIG",
+    Path(__file__).resolve().parents[1] / "config.json"))
+with CONFIG.open(encoding="utf-8-sig") as stream:
+    SYMBOL = json.load(stream)["symbol"]
+
+TOPIC = SYMBOL.lower() + ".trades"</code></pre><h2>Exemplos</h2><table class="layer-table">
+<tbody>
+<tr><th>NVDA</th><td><code>nvda.trades</code></td></tr>
+<tr><th>AAPL</th><td><code>aapl.trades</code></td></tr>
+<tr><th>BRK.B</th><td><code>brk.b.trades</code></td></tr>
+</tbody>
+</table>
+</section>
+<section class="layer-panel">
+<h2>Uso da configuração</h2><table class="layer-table">
+<tbody>
+<tr><th>cluster.py</th><td>Utiliza TOPIC para criar o tópico no broker.</td></tr>
+<tr><th>source/publish.py</th><td>Publica mensagens em TOPIC usando SYMBOL como chave.</td></tr>
+<tr><th>bronze/build.py</th><td>Inscreve o Spark no tópico TOPIC.</td></tr>
+<tr><th>monitor.py</th><td>Usa cluster.TOPIC para o console consumer.</td></tr>
+</tbody>
+</table><h2>Validação</h2><ul class="layer-list"><li>Ticker em letras maiúsculas, com até 16 caracteres.</li><li>Aceita separadores ponto ou hífen conforme a expressão regular.</li><li>No pod, MARKET_CONFIG aponta para /app/config.json.</li></ul><div class="layer-callout">O nome do tópico não é fixado no manifesto Kafka; é derivado da configuração do projeto.</div>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/settings.py · config.json</code></div>
+</div>
+</section>
+<section aria-label="Slide 19" class="slide" hidden="" id="slide-19" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kafka: </span>publish.py</h1>
+<p><strong>Publicação confiável das mensagens</strong></p>
+<p>A função <code>publish(events)</code> recebe eventos serializados e utiliza a biblioteca <code>confluent_kafka</code> para publicá-los no tópico. É reutilizada pelo Producer das sessões live e historical.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de publicação</h2><div aria-label="Fluxo de execução" class="layer-flow">
+<span>Eventos serializados</span><b aria-hidden="true">→</b>
+<span>Producer Kafka</span><b aria-hidden="true">→</b>
+<span>produce()</span><b aria-hidden="true">→</b>
+<span>poll()</span><b aria-hidden="true">→</b>
+<span>flush()</span><b aria-hidden="true">→</b>
+<span>Confirmação</span>
+</div><h2>Configuração do cliente</h2><pre class="layer-code"><code>producer = Producer({
+    "bootstrap.servers": "kafka:9092",
+    "enable.idempotence": True,
+    "delivery.timeout.ms": 45000
+})</code></pre><h2>Publicação</h2><pre class="layer-code"><code>producer.produce(TOPIC, key=SYMBOL,
+                 value=event, on_delivery=delivered)
+producer.poll(0)</code></pre>
+</section>
+<section class="layer-panel">
+<h2>Controle de entrega</h2><table class="layer-table">
+<tbody>
+<tr><th>bootstrap.servers</th><td>Endereço interno do broker Kafka.</td></tr>
+<tr><th>key</th><td>Ticker do ativo (SYMBOL).</td></tr>
+<tr><th>value</th><td>Evento serializado recebido pela função.</td></tr>
+<tr><th>on_delivery</th><td>Callback registra erros de entrega.</td></tr>
+<tr><th>BufferError</th><td>Executa poll(0.5) e tenta novamente quando o buffer está cheio.</td></tr>
+<tr><th>flush(60)</th><td>Aguarda até 60 segundos pelas mensagens pendentes; falha se a entrega estiver incompleta.</td></tr>
+</tbody>
+</table><h2>Garantias e limites</h2><p class="layer-inline-note">A idempotência do Producer reduz duplicatas decorrentes de retentativas do cliente. Não garante deduplicação de negócio ou exactly-once de ponta a ponta.</p><div class="layer-callout">O arquivo também possui uma interface de manutenção para replay e ingestão REST; as sessões principais chamam publish() diretamente.</div>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/source/publish.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 20" class="slide" hidden="" id="slide-20" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kafka: </span>producer.py</h1>
+<p><strong>Aquisição, reprodução temporal e envio de eventos</strong></p>
+<p><span class="copy-pt">Em live, o Producer publica continuamente cada negociação recebida; historical permanece uma reprodução finita temporizada.</span><span class="copy-en">In live, the Producer continuously publishes each received trade; historical remains a finite, paced replay.</span></p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Seleção da origem</h2><div aria-label="Fluxo de execução" class="layer-flow">
+<span>live: WebSocket IEX / historical: Azure</span><b aria-hidden="true">→</b>
+<span>Evento de negociação</span><b aria-hidden="true">→</b>
+<span><span class="copy-pt">run_id (live) / run_id e interval (historical)</span><span class="copy-en">run_id (live) / run_id and interval (historical)</span></span><b aria-hidden="true">→</b>
+<span>JSON em bytes</span><b aria-hidden="true">→</b>
+<span>publish()</span><b aria-hidden="true">→</b>
+<span>Kafka</span>
+</div><pre class="layer-code"><code>source = historical if os.environ["SESSION_MODE"] == "historical" else live
+with source() as read:
+    clock = time.monotonic()</code></pre><h2>Envelope do evento</h2><pre class="layer-code"><code>event["run_id"] = os.environ["SESSION_ID"]
+if historical:
+    event["interval"] = index
+yield json.dumps(event).encode()</code></pre>
+</section>
+<section class="layer-panel">
+<h2>Responsabilidades por modo</h2><table class="layer-table">
+<tbody>
+<tr><th>live()</th><td>Autentica o WebSocket IEX, assina o ativo e recebe trades.</td></tr>
+<tr><th>historical()</th><td>Baixa a captura gzip do Azure, valida a ordem e reproduz os eventos respeitando os tempos originais.</td></tr>
+<tr><th>run()</th><td><span class="copy-pt">Em live, aguarda as consultas contínuas do Spark e publica trades sem intervalos fixos.</span><span class="copy-en">In live, it waits for Spark's continuous queries and publishes trades without fixed intervals.</span></td></tr>
+<tr><th>wait_until()</th><td><span class="copy-pt">Controla a reprodução temporizada do histórico e detecta encerramento do Spark.</span><span class="copy-en">Controls the timed historical replay and detects Spark termination.</span></td></tr>
+</tbody>
+</table><h2>Sincronização com Spark</h2><pre class="layer-code"><code>publish(envelopes())
+# interval-N markers are historical-only</code></pre><p class="layer-inline-note"><span class="copy-pt">Live publica continuamente até a sessão ser interrompida. Marcadores interval-N são usados apenas no replay histórico; download-history utiliza source.capture.</span><span class="copy-en">Live publishes continuously until stopped. interval-N markers are only used for historical replay; download-history uses source.capture.</span></p>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/session/producer.py · workloads/source/publish.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 21" class="slide" hidden="" id="slide-21" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kafka: </span>bronze/build.py</h1>
+<p><strong>Consumo incremental com Spark Structured Streaming</strong></p>
+<p><span class="copy-pt">A camada Bronze lê o tópico Kafka, preserva os metadados e o payload original e mantém uma consulta contínua para persistência incremental em Delta Lake. Operações finitas usam <code>drain()</code>.</span><span class="copy-en">Bronze reads Kafka, preserves metadata and the original payload, and keeps a continuous query writing incrementally to Delta Lake. Finite operations use <code>drain()</code>.</span></p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de consumo</h2><div aria-label="Fluxo de execução" class="layer-flow">
+<span>Tópico Kafka</span><b aria-hidden="true">→</b>
+<span>readStream</span><b aria-hidden="true">→</b>
+<span>Offsets</span><b aria-hidden="true">→</b>
+<span>Projeção dos campos</span><b aria-hidden="true">→</b>
+<span>start_stream()</span><b aria-hidden="true">&#8594;</b>
+<span>Delta Lake Bronze</span>
+</div><h2>Configuração da fonte</h2><pre class="layer-code"><code>records = (spark.readStream.format("kafka")
+    .option("kafka.bootstrap.servers", "kafka:9092")
+    .option("subscribe", TOPIC)
+    .option("startingOffsets", "earliest")
+    .option("maxOffsetsPerTrigger", "50000").load())</code></pre><h2>Metadados preservados</h2><table class="layer-table">
+<tbody>
+<tr><th>topic / partition / offset</th><td>Identificação da posição da mensagem.</td></tr>
+<tr><th>kafka_timestamp / kafka_key</th><td>Timestamp e chave Kafka.</td></tr>
+<tr><th>payload</th><td>Conteúdo original convertido em string.</td></tr>
+</tbody>
+</table>
+</section>
+<section class="layer-panel">
+<h2>Controle do progresso</h2><table class="layer-table">
+<tbody>
+<tr><th>startingOffsets</th><td>earliest quando uma nova consulta é iniciada sem checkpoint.</td></tr>
+<tr><th>maxOffsetsPerTrigger</th><td>Até 50.000 offsets por micro-batch.</td></tr>
+<tr><th>Checkpoint</th><td>Preserva o progresso da consulta Spark entre execuções.</td></tr>
+<tr><th>Live</th><td><span class="copy-pt"><code>processingTime="1 second"</code>; <code>availableNow</code> é reservado a operações finitas.</span><span class="copy-en"><code>processingTime="1 second"</code>; <code>availableNow</code> is reserved for finite operations.</span></td></tr>
+<tr><th>Append</th><td>Acrescenta os registros ao Delta Lake Bronze.</td></tr>
+</tbody>
+</table><h2>Delegação da escrita</h2><pre class="layer-code"><code>def build(spark, paths):
+    rows = kafka_rows(spark)
+    drain(rows, paths, "bronze", initialize=True)</code></pre><div class="layer-callout">A Bronze não confirma mensagens por um commit manual do consumidor Kafka; o Spark gerencia o progresso com seus checkpoints.</div>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/bronze/build.py · workloads/common.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 22" class="slide" hidden="" id="slide-22" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kafka: </span>monitor.py</h1>
+<p><strong>Observabilidade do broker e do tópico</strong></p>
+<p>Disponibiliza visualizações independentes dos logs do broker e das mensagens publicadas no tópico. Os comandos são executados a partir da máquina local usando kubectl.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Visualização do broker</h2><pre class="layer-code"><code>return [*base, "logs", "-f", "--tail=15", "kafka-0"]</code></pre><p class="layer-inline-note">Acompanha os logs do contêiner Kafka, incluindo inicialização e erros do broker.</p><h2>Visualização de mensagens</h2><pre class="layer-code"><code>return [*base, "exec", "kafka-0", "--",
+    "/opt/kafka/bin/kafka-console-consumer.sh",
+    "--bootstrap-server", "localhost:9092",
+    "--topic", cluster.TOPIC,
+    "--property", "print.offset=true"]</code></pre><p class="layer-inline-note">O console consumer exibe as mensagens e seus offsets; não substitui o consumidor Spark.</p>
+</section>
+<section class="layer-panel">
+<h2>Visualizações por modo</h2><table class="layer-table">
+<tbody>
+<tr><th>live / historical</th><td>Broker, Producer e Spark; no Windows interativo, também Kafka, Bronze, Silver, Gold e CSV.</td></tr>
+<tr><th>download-history</th><td>Broker e Producer de captura; sem visualização de consumo do tópico ou Spark.</td></tr>
+<tr><th>destroy</th><td>Não inicia a sessão de monitoramento.</td></tr>
+</tbody>
+</table><h2>Funções utilizadas</h2><table class="layer-table">
+<tbody>
+<tr><th>log_command()</th><td>Monta comandos para cada visualização.</td></tr>
+<tr><th>stream()</th><td>Executa o comando e acompanha stdout.</td></tr>
+<tr><th>observe()</th><td>Acompanha Job e pods e encerra visualizações ao finalizar.</td></tr>
+<tr><th>follow()</th><td>Permite visualização manual via main.py watch.</td></tr>
+</tbody>
+</table><div class="layer-callout">As visualizações são subprocessos locais; não criam novos pods nem interferem nos checkpoints do Spark.</div>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>scripts/monitor.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 23" class="slide" hidden="" id="slide-23" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Kafka: </span>Fluxo de implementação</h1>
+<p>O <b>Kafka</b> conecta a aquisição de negociações ao processamento Spark nos modos <code>live</code> e <code>historical</code>. O diagrama reúne os arquivos responsáveis pela configuração, implantação, publicação, consumo e monitoramento dos eventos, até sua persistência na camada Bronze.</p>
+</header>
+<div class="panel content">
+<figure class="content-image">
+<img alt="Fluxo Kafka: configuração em kafka.yaml, settings.py e cluster.py; aquisição pela Alpaca ou Azure Storage, producer.py, publish.py, Apache Kafka, monitor.py, bronze/build.py e Delta Lake Bronze." data-image="kafka_flow" src="assets/PT/kafka-flow.png"/>
+</figure>
+<div class="cards cols0"></div>
+</div>
+</section>
+<section aria-label="Slide 24" class="slide" hidden="" id="slide-24" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1>Apache Spark</h1>
+<p>O <b>Apache Spark</b> é um motor de processamento de dados que oferece APIs para operações em batch e streaming. No projeto, utiliza <b>PySpark</b> para consumir Kafka, transformar dados e persistir resultados no Delta Lake. Embora possa executar de forma distribuída, aqui roda em <code>local[2]</code>, dentro de um único contêiner.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>Arquivos envolvidos</h2><table class="layer-table"><tbody><tr><th>cluster.py</th><td>Imagem, dependências e spark-submit.</td></tr><tr><th>session_launcher.py</th><td>Contêiner Spark no Job.</td></tr><tr><th>spark_job.py</th><td>Ponto de entrada e despacho.</td></tr><tr><th>common.py</th><td>SparkSession, ABFS e escrita incremental.</td></tr><tr><th>session/build.py</th><td>Coordenação Bronze → Silver → Gold.</td></tr><tr><th>bronze/build.py</th><td>Ingestão Kafka.</td></tr><tr><th>silver/build.py</th><td>Schema, validação e deduplicação.</td></tr><tr><th>gold/build.py</th><td>Janelas temporais nativas e persistência Delta.</td></tr><tr><th>gold/export.py</th><td>Exportação CSV por versão da Gold.</td></tr><tr><th>session/producer.py</th><td>Sincronização com Spark.</td></tr><tr><th>monitor.py</th><td>Logs do contêiner.</td></tr></tbody></table></section>
+<section class="layer-panel"><h2>Configuração no projeto</h2><table class="layer-table"><tbody><tr><th>Spark / Delta Lake</th><td>3.5.3 / 3.2.1</td></tr><tr><th>Scala / Java</th><td>2.12 / 17</td></tr><tr><th>API / master</th><td>PySpark / local[2]</td></tr><tr><th>Driver memory</th><td>2g (2 GiB)</td></tr><tr><th>CPU request / limit</th><td>1 / 2</td></tr><tr><th>Memória request / limit</th><td>3 GiB / 5 GiB</td></tr><tr><th>Shuffle partitions</th><td>2</td></tr><tr><th>Delta snapshot partitions</th><td>2</td></tr><tr><th>Timezone</th><td>UTC</td></tr><tr><th>Pods executores separados</th><td>0</td></tr></tbody></table><h2>Paradigmas de execução</h2><p><b>Structured Streaming:</b> Bronze, Silver e Gold. <b>CSV:</b> Exportação batch de uma versão Gold consolidada. O Spark participa de <code>live</code> e <code>historical</code>; não de <code>download-history</code> ou <code>destroy</code>.</p></section>
+</div>
+<div class="source"><b>Referência</b> <a href="https://spark.apache.org/docs/3.5.6/" rel="noopener noreferrer" target="_blank">Apache Spark 3.5</a> · <a href="https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html" rel="noopener noreferrer" target="_blank">Structured Streaming</a> · <a href="https://docs.delta.io/" rel="noopener noreferrer" target="_blank">Delta Lake</a></div>
+</div>
+</section>
+<section aria-label="Slide 25" class="slide" hidden="" id="slide-25" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>Fluxo de implementação</h1>
+<p>O <b>spark-submit</b> inicia a aplicação dentro do pod de sessão. O <code>spark_job.py</code> cria a SparkSession por meio do <code>common.py</code> e chama o módulo responsável pelo processamento. Bronze, Silver e Gold utilizam o mesmo processo Spark nas sessões live e historical.</p>
+</header>
+<div class="panel content">
+<figure class="content-image">
+<img alt="Fluxo Spark Structured Streaming nas três camadas e exportação CSV após Gold" data-image="spark_flow" src="assets/PT/spark-flow.png"/>
+</figure>
+<div class="cards cols0"></div>
+</div>
+</section>
+<section aria-label="Slide 26" class="slide" hidden="" id="slide-26" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>cluster.py</h1>
+<p>Define como o contêiner Spark é executado no Kubernetes. A função <code>job_spec()</code> monta a especificação do Job; não cria uma SparkSession nem executa transformações.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>Inicialização</h2><div aria-label="Fluxo de execução" class="layer-flow"><span>job_spec()</span><b aria-hidden="true">→</b><span>Imagem Apache Spark</span><b aria-hidden="true">→</b><span>spark-submit</span><b aria-hidden="true">→</b><span>spark_job.py</span></div><pre class="layer-code"><code>command = ["/opt/spark/bin/spark-submit",
+           "--master", "local[2]", "--driver-memory", "2g",
+           "--conf", "spark.ui.enabled=false",
+           "--conf", "spark.jars.ivy=/tmp/ivy",
+           "--packages", PACKAGES,
+           "--py-files", "/app/jobs.zip",
+           "/app/spark_job.py", layer]</code></pre><table class="layer-table"><tbody><tr><th>spark-submit</th><td><a href="https://spark.apache.org/docs/3.5.6/submitting-applications.html" rel="noopener noreferrer" target="_blank">Submete a aplicação Spark.</a></td></tr><tr><th>--master local[2]</th><td>Executa localmente com duas threads de trabalho; não cria executores em pods separados.</td></tr><tr><th>--driver-memory 2g</th><td>Define o heap da JVM do driver.</td></tr><tr><th>--conf</th><td>Desativa a interface web Spark e define o diretório Ivy.</td></tr></tbody></table></section>
+<section class="layer-panel"><h2>Dependências e recursos</h2><table class="layer-table"><tbody><tr><th>--packages</th><td>Resolve dependências Maven: conector Kafka 3.5.3, Delta Spark 3.2.1 e Hadoop Azure 3.3.4.</td></tr><tr><th>--py-files</th><td>Distribui/adiciona jobs.zip ao caminho de módulos Python.</td></tr><tr><th>Imagem</th><td>apache/spark:3.5.3-scala2.12-java17-python3-ubuntu</td></tr><tr><th>CPU</th><td>Request 1; limite 2.</td></tr><tr><th>Memória</th><td>Request 3 GiB; limite 5 GiB.</td></tr><tr><th>bundle()</th><td>Empacota módulos Python em jobs.zip e publica a release em ConfigMap.</td></tr><tr><th>run_job()</th><td>Executa Jobs individuais de manutenção a partir da release.</td></tr></tbody></table><p class="layer-inline-note">Os requests e limits são do Kubernetes, não opções internas do Spark.</p></section>
+</div>
+<div class="source"><b>Referência</b> <code>scripts/cluster.py</code> · <a href="https://spark.apache.org/docs/3.5.6/submitting-applications.html" rel="noopener noreferrer" target="_blank">Submitting Applications</a> · <a href="https://spark.apache.org/docs/3.5.6/configuration.html" rel="noopener noreferrer" target="_blank">Spark Configuration</a></div>
+</div>
+</section>
+<section aria-label="Slide 27" class="slide" hidden="" id="slide-27" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>session_launcher.py</h1>
+<p>A função <code>launch()</code> compõe o Job de sessão. Em <code>live</code> e <code>historical</code>, adiciona o contêiner Spark ao mesmo pod do Producer; em <code>download-history</code>, não adiciona Spark.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>Criação do workload</h2><div aria-label="Fluxo de execução" class="layer-flow"><span>launch()</span><b aria-hidden="true">→</b><span>cluster.job_spec("session")</span><b aria-hidden="true">→</b><span>Contêiner spark</span><b aria-hidden="true">→</b><span>Job Kubernetes</span></div><pre class="layer-code"><code>spark = cluster.job_spec("session", [], version)
+# Obtém o contêiner da especificação do Job.
+spark = spark["spec"]["template"]["spec"]["containers"][0]
+spark["name"] = "spark"
+pod["containers"].append(spark)</code></pre><p class="layer-inline-note">Trecho reformatado para leitura; mantém as operações do código original.</p></section>
+<section class="layer-panel"><h2>Funções e integração</h2><table class="layer-table"><tbody><tr><th>launch()</th><td>Seleciona o modo, fixa a release e cria o Job.</td></tr><tr><th>with_status()</th><td>Encapsula o comando e registra o código de saída em spark-exit ou producer-exit.</td></tr><tr><th>clear_finished()</th><td>Impede sessões concorrentes e libera o nome do Job concluído.</td></tr><tr><th>emptyDir</th><td>Volume compartilhado /session-status: sinal ready, intervalos e códigos de saída.</td></tr><tr><th>spark-submit</th><td>Comando recebido de cluster.job_spec(); inicia a aplicação dentro do contêiner.</td></tr></tbody></table><p class="layer-inline-note">Não há chamadas à API PySpark neste arquivo. O Job é orquestrado por Kubernetes, não pelo Spark em modo cluster.</p></section>
+</div>
+<div class="source"><b>Referência</b> <code>session_launcher.py</code> · <a href="https://spark.apache.org/docs/3.5.6/submitting-applications.html" rel="noopener noreferrer" target="_blank">spark-submit</a> · <a href="https://spark.apache.org/docs/3.5.6/cluster-overview.html" rel="noopener noreferrer" target="_blank">Cluster Mode Overview</a></div>
+</div>
+</section>
+<section aria-label="Slide 28" class="slide" hidden="" id="slide-28" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>spark_job.py</h1>
+<p>É o ponto de entrada Python executado por <code>spark-submit</code>. Recebe o nome do estágio, inicializa uma SparkSession e importa dinamicamente o módulo de processamento.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>Código de entrada</h2><pre class="layer-code"><code>layer = sys.argv[1]
+spark, paths = session(layer)
+try:
+    import_module(layer + ".build").build(spark, paths)
+finally:
+    spark.stop()</code></pre><div aria-label="Fluxo de execução" class="layer-flow"><span>spark-submit</span><b aria-hidden="true">→</b><span>session(layer)</span><b aria-hidden="true">→</b><span>import_module()</span><b aria-hidden="true">→</b><span>build()</span><b aria-hidden="true">→</b><span>spark.stop()</span></div><table class="layer-table"><tbody><tr><th>session(layer)</th><td>Função do projeto em common.py; retorna a SparkSession e caminhos ABFS.</td></tr><tr><th>import_module()</th><td>Função Python, não Spark: resolve o módulo pelo nome do estágio.</td></tr></tbody></table></section>
+<section class="layer-panel"><h2>API Spark e seleção de estágio</h2><table class="layer-table"><tbody><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.stop.html" rel="noopener noreferrer" target="_blank">stop()</a></th><td>Encerra o SparkContext e libera os recursos da aplicação no finally.</td></tr><tr><th>session</th><td>Orquestra todas as camadas na mesma sessão Spark.</td></tr><tr><th>bronze / silver / gold</th><td>Executa o build individual para manutenção.</td></tr></tbody></table><p class="layer-inline-note">O entry point não implementa regras de negócio. O try/finally garante tentativa de encerramento mesmo após uma exceção.</p></section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/spark_job.py</code> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.html" rel="noopener noreferrer" target="_blank">SparkSession</a></div>
+</div>
+</section>
+<section aria-label="Slide 29" class="slide" hidden="" id="slide-29" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>common.py</h1>
+<p>Centraliza a criação do ambiente de execução. A função <code>session()</code> configura Spark SQL, Delta Lake e acesso ao ADLS Gen2; <code>drain()</code> reutiliza a lógica de escrita incremental para Bronze e Silver.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>session(): inicialização</h2><pre class="layer-code"><code>spark = (SparkSession.builder.appName("market-" + layer)
+         .config("spark.sql.session.timeZone", "UTC")
+         .config("spark.sql.shuffle.partitions", "2")
+         # Demais configurações no código.
+         .getOrCreate())</code></pre><table class="layer-table"><tbody><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.builder.html" rel="noopener noreferrer" target="_blank">builder</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.html" rel="noopener noreferrer" target="_blank">appName()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.html" rel="noopener noreferrer" target="_blank">config()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.html" rel="noopener noreferrer" target="_blank">getOrCreate()</a></th><td>Nomeia a aplicação, aplica configurações e cria ou recupera a sessão.</td></tr><tr><th>CORRECTED / UTC</th><td>Parsing temporal corrigido e fuso horário UTC.</td></tr><tr><th>shuffle.partitions / snapshotPartitions</th><td>Dois particionamentos configurados para shuffle SQL e snapshots Delta.</td></tr><tr><th>extensions / catalog</th><td>Integra Delta Lake ao Spark SQL.</td></tr><tr><th>sparkContext / Hadoop configuration</th><td>Define a chave ABFS por meio da ponte JVM (_jsc); não é uma API pública PySpark estável.</td></tr></tbody></table><p class="layer-inline-note">Os caminhos abfss usam os containers data, checkpoints e exports, separados por ativo.</p></section>
+<section class="layer-panel"><h2>drain(): escrita incremental</h2><pre class="layer-code"><code>query = (frame.writeStream.format("delta")
+         .queryName("session_" + layer).outputMode("append")
+         .option("checkpointLocation", checkpoint)
+         .trigger(availableNow=True).start(dest))
+query.awaitTermination()</code></pre><table class="layer-table"><tbody><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.createDataFrame.html" rel="noopener noreferrer" target="_blank">createDataFrame()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.schema.html" rel="noopener noreferrer" target="_blank">schema</a></th><td>Cria tabela vazia com schema correto se necessário; mode("ignore") preserva tabela existente.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.writeStream.html" rel="noopener noreferrer" target="_blank">writeStream</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.streaming.DataStreamWriter.html" rel="noopener noreferrer" target="_blank">DataStreamWriter</a></th><td>format, queryName, outputMode e option configuram destino, nome, append e checkpoint.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.streaming.DataStreamWriter.trigger.html" rel="noopener noreferrer" target="_blank">trigger(availableNow=True)</a></th><td>Processa dados disponíveis em um ou mais micro-batches e encerra a consulta.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.streaming.DataStreamWriter.start.html" rel="noopener noreferrer" target="_blank">start()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.streaming.StreamingQuery.awaitTermination.html" rel="noopener noreferrer" target="_blank">awaitTermination()</a></th><td>Inicia e aguarda a conclusão da consulta.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.streaming.StreamingQuery.recentProgress.html" rel="noopener noreferrer" target="_blank">recentProgress</a></th><td>Consulta métricas recentes de batch, linhas e duração.</td></tr></tbody></table><p class="layer-inline-note">O exemplo de escrita usa checkpoint como abreviação do caminho original.</p></section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/common.py</code> · <a href="https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html" rel="noopener noreferrer" target="_blank">Structured Streaming</a> · <a href="https://docs.delta.io/delta-streaming/" rel="noopener noreferrer" target="_blank">Delta Streaming</a></div>
+</div>
+</section>
+<section aria-label="Slide 30" class="slide" hidden="" id="slide-30" lang="pt-BR"><header class="objective"><h1><span>Spark: session/build.py</span></h1><p><span class="copy-pt">Em live, Bronze, Silver e Gold mantêm consultas Structured Streaming ativas concorrentemente, com gatilhos de 1 segundo. Cada camada consome commits Delta da anterior.</span><span class="copy-en">In live, Bronze, Silver, and Gold keep Structured Streaming queries active concurrently with one-second triggers. Each layer consumes Delta commits from the previous layer.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span class="copy-pt">Fluxo live</span><span class="copy-en">Live flow</span></h2><div class="layer-flow"><span>Inicializar</span><b aria-hidden="true">→</b><span>ready</span><b aria-hidden="true">→</b><span>Bronze</span><b aria-hidden="true">→</b><span>Silver</span><b aria-hidden="true">→</b><span>Gold</span></div><pre class="layer-code"><code>start_stream(rows, paths, "bronze")
+start_stream(silver, paths, "silver")
+start_stream(gold, paths, "gold_streaming",
+             output_mode="complete")
+spark.streams.awaitAnyTermination()</code></pre><p><span class="copy-pt">As consultas iniciam uma vez e permanecem ativas até a interrupção da sessão ou falha de uma consulta.</span><span class="copy-en">Queries start once and stay active until the session is stopped or a query fails.</span></p></section><section class="layer-panel"><h2><span>Sincronização e recuperação</span></h2><table class="layer-table"><tbody><tr><th><span>ready</span></th><td><span>Sinaliza tabelas Bronze e Silver inicializadas</span></td></tr><tr><th><span>Checkpoint</span></th><td><span>Progresso persistente de cada consulta</span></td></tr><tr><th><span class="copy-pt">start_stream(gold)</span><span class="copy-en">start_stream(gold)</span></th><td><span class="copy-pt">Mantém Gold ativa com checkpoint próprio</span><span class="copy-en">Keeps Gold active with its own checkpoint</span></td></tr><tr><th><span>Checkpoints</span></th><td><span>Progresso por camada e estado de agregação</span></td></tr><tr><th><span>Gatilho</span></th><td><span>processingTime 1 s no live</span></td></tr></tbody></table><p><span class="copy-pt">Replay histórico, manutenção e exportação CSV são operações finitas separadas. Ctrl+C encerra o Job live e suas consultas.</span><span class="copy-en">Historical replay, maintenance, and CSV export are separate finite operations. Ctrl+C stops the live Job and its queries.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/session/build.py · workloads/session/__init__.py</code></div></div></section>
+<section aria-label="Slide 31" class="slide" hidden="" id="slide-31" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>bronze/build.py</h1>
+<p><span class="copy-pt">Utiliza Spark Structured Streaming para consumir o tópico Kafka, preservando metadados e o payload original. A função <code>kafka_rows()</code> define a leitura; <code>build()</code> usa <code>drain()</code> em operações finitas. No live, session/build.py inicia a mesma fonte com <code>start_stream()</code>.</span><span class="copy-en">Spark Structured Streaming consumes Kafka while preserving metadata and the original payload. <code>kafka_rows()</code> defines the read; <code>build()</code> uses <code>drain()</code> for finite operations. In live, session/build.py starts the same source with <code>start_stream()</code>.</span></p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>Leitura de Kafka</h2><pre class="layer-code"><code>records = (spark.readStream.format("kafka")
+           .option("kafka.bootstrap.servers", "kafka:9092")
+           .option("subscribe", TOPIC)
+           .option("startingOffsets", "earliest")
+           .option("maxOffsetsPerTrigger", "50000").load())</code></pre><table class="layer-table"><tbody><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.readStream.html" rel="noopener noreferrer" target="_blank">readStream</a></th><td>Cria a interface de leitura streaming.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.streaming.DataStreamReader.html" rel="noopener noreferrer" target="_blank">format / option / load</a></th><td>Seleciona conector Kafka, broker, tópico e limites de consumo.</td></tr><tr><th>startingOffsets</th><td>earliest é aplicado à primeira execução de uma consulta sem checkpoint.</td></tr><tr><th>maxOffsetsPerTrigger</th><td>Limita offsets por micro-batch a 50.000.</td></tr></tbody></table></section>
+<section class="layer-panel"><h2>Projeção e persistência</h2><pre class="layer-code"><code>return records.select("topic", "partition", "offset",
+    F.col("timestamp").alias("kafka_timestamp"),
+    F.col("key").cast("string").alias("kafka_key"),
+    F.col("value").cast("string").alias("payload"))</code></pre><table class="layer-table"><tbody><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.select.html" rel="noopener noreferrer" target="_blank">select()</a></th><td>Projeta os campos preservados na Bronze.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.functions.col.html" rel="noopener noreferrer" target="_blank">col()</a></th><td>Referencia uma coluna pelo nome.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.Column.alias.html" rel="noopener noreferrer" target="_blank">alias()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.Column.cast.html" rel="noopener noreferrer" target="_blank">cast()</a></th><td>Renomeia metadados e converte chave/valor binários para string.</td></tr>    <tr><th>drain(rows, paths, "bronze", initialize=True)</th><td><span class="copy-pt">Operação finita; inicializa a tabela e persiste offsets disponíveis.</span><span class="copy-en">Finite operation; initializes the table and persists available offsets.</span></td></tr></tbody></table><p class="layer-inline-note">Bronze preserva o JSON como string, sem aplicar regras de negócio.</p></section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/bronze/build.py</code> · <a href="https://spark.apache.org/docs/3.5.6/structured-streaming-kafka-integration.html" rel="noopener noreferrer" target="_blank">Structured Streaming + Kafka</a> · <a href="https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html" rel="noopener noreferrer" target="_blank">Structured Streaming</a></div>
+</div>
+</section>
+<section aria-label="Slide 32" class="slide" hidden="" id="slide-32" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>silver/build.py</h1>
+<p><span class="copy-pt">A função <code>clean()</code> converte o payload JSON da Bronze em negociações tipadas, valida os registros e elimina duplicidades por chave composta. <code>build()</code> usa <code>drain()</code> em operações finitas; no live, session/build.py aplica <code>clean()</code> e mantém Silver ativa com <code>start_stream()</code>.</span><span class="copy-en"><code>clean()</code> converts Bronze JSON payloads into typed trades, validates records, and deduplicates by composite key. <code>build()</code> uses <code>drain()</code> for finite operations; in live, session/build.py applies <code>clean()</code> and keeps Silver active with <code>start_stream()</code>.</span></p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>Schema e desserialização</h2><pre class="layer-code"><code>event = raw.select(F.from_json("payload", EVENT).alias("e"))
+trades = event.select(
+    F.col("e.symbol").alias("symbol"),
+    F.col("e.trade.t").alias("event_time_raw"),
+    # Demais atributos do trade.
+)
+trades = trades.withColumn("event_time",
+                           F.to_timestamp("event_time_raw"))</code></pre><table class="layer-table"><tbody><tr><th>StructType / StructField</th><td>Declara o schema aninhado EVENT e TRADE. <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/data_types.html" rel="noopener noreferrer" target="_blank">Tipos Spark SQL</a></td></tr><tr><th>StringType / LongType / DecimalType / ArrayType</th><td>Define string, inteiro de 64 bits, decimal(20,8) e array de strings.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.functions.from_json.html" rel="noopener noreferrer" target="_blank">from_json()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.functions.col.html" rel="noopener noreferrer" target="_blank">col()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.functions.to_timestamp.html" rel="noopener noreferrer" target="_blank">to_timestamp()</a></th><td>Desserializa JSON, seleciona campos aninhados e interpreta timestamp.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.select.html" rel="noopener noreferrer" target="_blank">select()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.Column.alias.html" rel="noopener noreferrer" target="_blank">alias()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.withColumn.html" rel="noopener noreferrer" target="_blank">withColumn()</a></th><td>Projeta, renomeia e acrescenta event_time.</td></tr></tbody></table></section>
+<section class="layer-panel"><h2>Validação e deduplicação</h2><pre class="layer-code"><code>KEY = ["symbol", "event_time_raw", "exchange", "trade_id"]
+return trades.filter(valid).dropDuplicates(KEY)</code></pre><table class="layer-table"><tbody><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.Column.isNotNull.html" rel="noopener noreferrer" target="_blank">isNotNull()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.Column.rlike.html" rel="noopener noreferrer" target="_blank">rlike()</a></th><td>Valida campos não nulos e padrão UTC com até nove casas decimais.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.functions.length.html" rel="noopener noreferrer" target="_blank">length()</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.functions.trim.html" rel="noopener noreferrer" target="_blank">trim()</a></th><td>Descarta exchange vazio após remover espaços nas extremidades.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.filter.html" rel="noopener noreferrer" target="_blank">filter()</a></th><td>Mantém símbolo configurado, preço e quantidade positivos e campos válidos.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.dropDuplicates.html" rel="noopener noreferrer" target="_blank">dropDuplicates()</a></th><td>Mantém uma ocorrência por chave composta; no streaming, usa estado entre micro-batches.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.readStream.html" rel="noopener noreferrer" target="_blank">readStream</a></th><td><span class="copy-pt">Lê Bronze em Delta; start_stream() mantém Silver ativa no live.</span><span class="copy-en">Reads Bronze from Delta; start_stream() keeps Silver active in live.</span></td></tr></tbody></table><p class="layer-inline-note">Sem watermark definido nesta implementação: o estado de deduplicação pode crescer. event_time_raw preserva a precisão original, enquanto timestamp Spark utiliza microssegundos.</p></section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/silver/build.py</code> · <a href="https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html" rel="noopener noreferrer" target="_blank">Streaming Deduplication</a> · <a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/functions.html" rel="noopener noreferrer" target="_blank">SQL Functions</a></div>
+</div>
+</section>
+<section aria-label="Slide 33" class="slide" hidden="" id="slide-33" lang="pt-BR"><header class="objective"><h1><span>Spark: gold/build.py (janelas)</span></h1><p><span>time_windows() agrupa os trades pelo ativo e pela janela de event_time, mantendo os resultados como DataFrame streaming.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Janela nativa</span></h2><pre class="layer-code"><code>trades = spark.readStream.format("delta").load(
+    paths["data"] + "/silver")
+frame = trades.groupBy(
+    "symbol", F.window("event_time", WINDOW, SLIDE)
+).agg(...)</code></pre><table class="layer-table"><tbody><tr><th><span>WINDOW</span></th><td><span>60 seconds</span></td></tr><tr><th><span>SLIDE</span></th><td><span>15 seconds</span></td></tr><tr><th><span>window.start / end</span></th><td><span>Projetados como window_start / window_end</span></td></tr><tr><th><span>struct()</span></th><td><span>Ordena segundo, nanossegundos, ID, bolsa e timestamp bruto</span></td></tr></tbody></table><p><span>A ordenação composta preserva o desempate de OHLC; a associação à janela usa event_time do Spark.</span></p></section><section class="layer-panel"><h2><span>Agregações</span></h2><pre class="layer-code"><code>F.count("*").alias("trade_count")
+F.sum("size").alias("volume")
+F.avg("price").alias("mean_price")
+(F.sum(F.col("price") * F.col("size")) /
+ F.sum("size")).cast("decimal(20,8)").alias("vwap")
+F.min_by("price", order).alias("open")
+F.max("price").alias("high")
+F.min("price").alias("low")
+F.max_by("price", order).alias("close")</code></pre><p><span>A chave lógica é symbol + window_start + window_end. Não há cardinalidade fixa de negociações.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/gold/build.py · time_windows()</code></div></div></section>
+<section aria-label="Slide 34" class="slide" hidden="" id="slide-34" lang="pt-BR"><header class="objective"><h1><span>Spark: gold/build.py (persistência)</span></h1><p><span>build() executa uma agregação Structured Streaming com checkpoint próprio e publica os resultados em Delta Lake.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Consulta e escrita</span></h2><pre class="layer-code"><code>dest = paths["data"] + "/gold_streaming"
+query = (frame.writeStream.format("delta")
+    .queryName("session_gold_streaming")
+    .outputMode("complete")
+    .option("checkpointLocation",
+        paths["checkpoints"] + "/gold_streaming")
+    .trigger(availableNow=True).start(dest))
+query.awaitTermination()</code></pre><p><span>Antes da consulta, mode("ignore") inicializa a tabela vazia se ausente. recentProgress registra batches, linhas e estado.</span></p></section><section class="layer-panel"><h2><span>Estado e trade-offs</span></h2><table class="layer-table"><tbody><tr><th><span>Complete</span></th><td><span>Publica todas as agregações atualizadas</span></td></tr><tr><th><span>availableNow</span></th><td><span class="copy-pt">Processa o backlog e encerra.</span><span class="copy-en">Processes the backlog and terminates.</span></td></tr><tr><th><span>Sem watermark</span></th><td><span>Aceita replay histórico fora de ordem; estado cresce</span></td></tr><tr><th><span>Checkpoint</span></th><td><span>Conserva progresso e agregados entre consultas</span></td></tr><tr><th><span>Migração</span></th><td><span>Caminho novo evita conflito com schema antigo</span></td></tr></tbody></table><p><span class="copy-pt">No live, session/build.py inicia essa Gold com start_stream() e processingTime de 1 segundo; build() usa availableNow em operações finitas.</span><span class="copy-en">In live, session/build.py starts Gold with start_stream() and a one-second processingTime trigger; build() uses availableNow for finite operations.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/gold/build.py · build()</code></div></div></section>
+<section aria-label="Slide 35" class="slide" hidden="" id="slide-35" lang="pt-BR"><header class="objective"><h1><span>Spark: gold/export.py</span></h1><p><span>A exportação CSV é uma etapa batch de serving após a consulta streaming Gold. Lê uma versão Delta já consolidada, sem recalcular métricas.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Snapshot Gold</span></h2><pre class="layer-code"><code>frame = spark.read.format("delta").option(
+    "versionAsOf", int(version)).load(dest)
+# window_start / window_end → ISO UTC
+write_gold_csv(spark,
+    frame.orderBy("symbol", "window_start"), version)</code></pre><table class="layer-table"><tbody><tr><th><span>binaryFile</span></th><td><span>Localiza versão JSON mais recente no _delta_log</span></td></tr><tr><th><span>versionAsOf</span></th><td><span>Fixa a versão Gold da exportação</span></td></tr><tr><th><span>last-success</span></th><td><span>Registra versão Gold após upload bem-sucedido</span></td></tr></tbody></table><p><span>Se uma versão foi exportada, não repete o upload; se a exportação falha, pode ser tentada novamente.</span></p></section><section class="layer-panel"><h2><span>Serialização e upload</span></h2><pre class="layer-code"><code>for row in export.toLocalIterator():
+    writer.writerow(
+        format(row[name], ".5f")
+        if name in price_columns and row[name] is not None
+        else row[name] for name in columns)</code></pre><p><span>Python csv escreve no arquivo temporário local. O SDK Azure via JVM grava o blob em exports.</span></p><pre class="layer-code"><code>exports/&lt;SYMBOL&gt;/datamarts/gold-time-windows/
+  source-gold-version=&lt;N&gt;.csv</code></pre><p><span>Seis campos de preço têm cinco casas decimais; contagem e volume não são arredondados como preços.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/gold/build.py · export_streaming() · workloads/gold/export.py</code></div></div></section>
+<section aria-label="Slide 36" class="slide" hidden="" id="slide-36" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>session/producer.py</h1>
+<p><span class="copy-pt">O Producer não executa PySpark. Em live, WebSocket → Kafka e as consultas Spark permanecem ativos continuamente; no replay histórico, a publicação é finita e temporizada.</span><span class="copy-en">The Producer does not run PySpark. In live, the WebSocket → Kafka feed and Spark queries stay active continuously; historical replay is finite and paced.</span></p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>Sincronização com Spark</h2><div aria-label="Fluxo de execução" class="layer-flow"><span>Spark inicializa tabelas</span><b aria-hidden="true">→</b><span>ready</span><b aria-hidden="true">→</b><span>Producer publica</span><b aria-hidden="true">→</b><span>Kafka confirma</span><b aria-hidden="true">→</b><span class="copy-pt">Live contínuo</span><span class="copy-en">Continuous live</span><b aria-hidden="true">→</b><span>Spark atualiza Gold</span></div><pre class="layer-code"><code>while not (STATUS / "ready").exists():
+    wait_until(time.monotonic() + 0.5)
+# ...
+publish(envelopes())</code></pre><table class="layer-table"><tbody><tr><th>run()</th><td><span class="copy-pt">Espera ready e publica cada trade live continuamente; replay histórico usa intervalos temporizados.</span><span class="copy-en">Waits for ready and continuously publishes each live trade; historical replay uses timed intervals.</span></td></tr><tr><th>wait_until()</th><td><span class="copy-pt">Detecta encerramento do Spark durante a publicação contínua.</span><span class="copy-en">Detects Spark termination during continuous publishing.</span></td></tr></tbody></table></section>
+<section class="layer-panel"><h2>Origem dos eventos</h2><table class="layer-table"><tbody><tr><th>live()</th><td>WebSocket Alpaca: negociações recebidas ao vivo.</td></tr><tr><th>historical()</th><td>Baixa gzip do Azure e reproduz negociações respeitando seu tempo relativo.</td></tr><tr><th>messages()</th><td>Desserializa mensagens WebSocket e detecta erros.</td></tr><tr><th>envelopes()</th><td><span class="copy-pt">Adiciona run_id em live; replay histórico também adiciona interval; serializa JSON e publica no Kafka.</span><span class="copy-en">Adds run_id in live; historical replay also adds interval; serializes JSON and publishes to Kafka.</span></td></tr></tbody></table><p class="layer-inline-note">Não há funções da API Spark neste arquivo. A comunicação ocorre via Kafka e volume compartilhado, não via chamadas diretas à SparkSession.</p></section>
+</div>
+<div class="source"><b>Referência</b> <code>workloads/session/producer.py</code> · <a href="https://spark.apache.org/docs/3.5.6/structured-streaming-kafka-integration.html" rel="noopener noreferrer" target="_blank">Integração Spark Structured Streaming + Kafka</a></div>
+</div>
+</section>
+<section aria-label="Slide 37" class="slide" hidden="" id="slide-37" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Spark: </span>monitor.py</h1>
+<p>Acompanha o contêiner Spark a partir da máquina local. Não cria SparkSession nem executa transformações; observa o Job Kubernetes e direciona as mensagens para os terminais de acompanhamento.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel"><h2>Logs e estado</h2><div aria-label="Fluxo de execução" class="layer-flow"><span>observe()</span><b aria-hidden="true">→</b><span>Consultar Job e pod</span><b aria-hidden="true">→</b><span>Abrir subprocessos</span><b aria-hidden="true">→</b><span>Filtrar stdout</span><b aria-hidden="true">→</b><span>Complete / Failed</span></div><pre class="layer-code"><code>return [*base, "logs", "-f", pod, "-c",
+        "spark" if view in LAYERS else view]</code></pre><table class="layer-table"><tbody><tr><th>observe()</th><td>Monitora Job e pod, abre visualizações elegíveis e encerra os subprocessos.</td></tr><tr><th>log_command()</th><td>Monta kubectl logs -f para acompanhar o contêiner Spark.</td></tr><tr><th>stream()</th><td>Lê stdout e filtra mensagens por tags.</td></tr><tr><th>follow()</th><td>Abre a conexão com AKS para visualização manual.</td></tr></tbody></table></section>
+<section class="layer-panel"><h2>Observabilidade no projeto</h2><table class="layer-table"><tbody><tr><th>spark</th><td>Logs completos do contêiner.</td></tr><tr><th>bronze / silver</th><td>Tags geradas por common.drain(), com batchId, numInputRows e duração.</td></tr><tr><th>gold</th><td>Logs de batch, inputRows e stateOperators, além do resultado da atualização.</td></tr><tr><th>csv</th><td>Caminho do arquivo exportado.</td></tr><tr><th><a href="https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.streaming.StreamingQuery.recentProgress.html" rel="noopener noreferrer" target="_blank">StreamingQuery.recentProgress</a></th><td>API usada em common.py e gold/build.py, não em monitor.py; alimenta as mensagens de progresso.</td></tr></tbody></table><p class="layer-inline-note">Em live/historical há visualizações Spark; download-history não executa Spark. Os terminais não são pods adicionais.</p></section>
+</div>
+<div class="source"><b>Referência</b> <code>scripts/monitor.py</code> · <a href="https://spark.apache.org/docs/3.5.6/monitoring.html" rel="noopener noreferrer" target="_blank">Spark Monitoring</a> · <a href="https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html" rel="noopener noreferrer" target="_blank">Streaming query progress</a></div>
+</div>
+</section>
+<section aria-label="Slide 38" class="slide" hidden="" id="slide-38" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Orquestração: </span>session_launcher.py</h1>
+<p><strong>Criação e inicialização das sessões de execução</strong></p>
+<p>Recebe <code>live</code>, <code>historical</code> ou <code>download-history</code> do <code>main.py</code>, monta um Job Kubernetes adequado ao modo solicitado e aciona o monitoramento local.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de execução</h2>
+<div aria-label="Fluxo de execução" class="layer-flow">
+<span>main.py: modo</span><b aria-hidden="true">→</b>
+<span>launch()</span><b aria-hidden="true">→</b>
+<span>clear_finished()</span><b aria-hidden="true">→</b>
+<span>Release ativo</span><b aria-hidden="true">→</b>
+<span>Configuração por modo</span><b aria-hidden="true">→</b>
+<span>Job market-session</span><b aria-hidden="true">→</b>
+<span>monitor.observe()</span>
+</div>
+<h2>Criação do Job</h2>
+<pre class="layer-code"><code>saving = mode == "download-history"
+module = "source.capture" if saving else "session.producer"
+job = cluster.job_spec("producer", [], version, module,
+                       needs_api=needs_api)
+# Spark é adicionado somente se saving for False.</code></pre>
+<h2>Controle de sessões</h2>
+<ul class="layer-list">
+<li><code>clear_finished()</code> rejeita uma sessão ainda ativa.</li>
+<li>Se o Job anterior terminou, define TTL zero e aguarda sua remoção, verificando o UID.</li>
+<li>Fixa a versão do código a partir do ConfigMap de release.</li>
+</ul>
+</section>
+<section class="layer-panel">
+<h2>Estrutura do Job market-session</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>producer</code></th><td>Live e histórico: publica trades no Kafka. Download: executa <code>source.capture</code> e grava o arquivo no Azure.</td></tr>
+<tr><th><code>spark</code></th><td>Presente em live e histórico; executa Bronze, Silver e Gold.</td></tr>
+<tr><th><code>status / emptyDir</code></th><td>Volume compartilhado em live e histórico para sincronização.</td></tr>
+<tr><th><code>SESSION_ID</code></th><td>UUID compartilhado por Producer e Spark nas sessões de processamento.</td></tr>
+<tr><th><code>MARKET_RELEASE</code></th><td>Versão do código fixada para a sessão de processamento.</td></tr>
+<tr><th><code>SESSION_MODE</code></th><td>Define <code>live</code> ou <code>historical</code> nos dois contêineres.</td></tr>
+</tbody>
+</table>
+<h2>Decisões por modo e sincronização</h2>
+<ul class="layer-list">
+<li><code>historical</code>: <code>prepare_capture()</code> seleciona e valida a captura, com upload ou verificação no Azure quando necessário; não monta Secret Alpaca.</li>
+<li>Live e histórico: Producer aguarda o Spark; <code>with_status()</code> publica códigos de saída atomicamente no volume compartilhado.</li>
+<li>O Job é criado via <code>kubectl create</code> e seu UID é entregue a <code>monitor.observe()</code>.</li>
+</ul>
+<p class="layer-inline-note">Download utiliza apenas o Producer de captura, com Secret Alpaca e <code>CAPTURE_END</code>. Destroy não chama <code>launch()</code>.</p>
+</section>
+</div>
+<div aria-label="Componentes relacionados" class="consumption-paths">
+<div><strong>main.py</strong><span>Seleciona a ação solicitada</span></div>
+<div><strong>cluster.py</strong><span>Gera a especificação do Job</span></div>
+<div><strong>monitor.py</strong><span>Acompanha a execução</span></div>
+</div>
+<div class="source"><b>Referência</b> <code>session_launcher.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 39" class="slide" hidden="" id="slide-39" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Infraestrutura: </span>cluster.py</h1>
+<p><strong>Interface entre Python, Azure CLI e Kubernetes</strong></p>
+<p>Encapsula as operações de acesso ao AKS, publicação dos workloads e construção das especificações de Jobs utilizadas nas sessões de captura, processamento e manutenção.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Conexão e comandos</h2>
+<div aria-label="Fluxo de execução" class="layer-flow">
+<span>main.py</span><b aria-hidden="true">→</b>
+<span>connected()</span><b aria-hidden="true">→</b>
+<span>az aks get-credentials</span><b aria-hidden="true">→</b>
+<span>KUBECONFIG temporário</span><b aria-hidden="true">→</b>
+<span>kubectl -n market-streaming</span>
+</div>
+<pre class="layer-code"><code>def kube(*args, data=None):
+    return call("kubectl", "-n", NS,
+                *args, data=data)</code></pre>
+<table class="layer-table">
+<tbody>
+<tr><th><code>call()</code></th><td>Executa comandos externos via subprocess; falha em código de saída diferente de zero.</td></tr>
+<tr><th><code>az()</code></th><td>Executa Azure CLI com saída TSV.</td></tr>
+<tr><th><code>connected()</code></th><td>Obtém credenciais temporárias e restaura KUBECONFIG ao sair.</td></tr>
+<tr><th><code>alpaca_credentials()</code></th><td>Publica o .env como Secret ou verifica se o Secret existe.</td></tr>
+<tr><th><code>job_spec()</code></th><td>Constrói o manifesto de Job em memória.</td></tr>
+</tbody>
+</table>
+<h2>Provisionamento e implantação</h2>
+<div aria-label="Fluxo de execução" class="layer-flow">
+<span>create / deploy</span><b aria-hidden="true">→</b>
+<span>Kafka StatefulSet</span><b aria-hidden="true">→</b>
+<span>Tópico Kafka</span><b aria-hidden="true">→</b>
+<span>ConfigMap imutável</span><b aria-hidden="true">→</b>
+<span>Ponteiro de release</span>
+</div>
+<p class="layer-inline-note">bootstrap() prepara namespace e Secret lake-access; bundle() publica o Kafka e o código. As sessões reutilizam os recursos existentes; destroy é delegado ao Terraform.</p>
+</section>
+<section class="layer-panel">
+<h2>Configuração dos contêineres</h2>
+<table class="layer-table">
+<tbody>
+<tr><th>Imagem Producer</th><td><code>python:3.12.10-slim</code></td></tr>
+<tr><th>Imagem Spark</th><td><code>apache/spark:3.5.3-scala2.12-java17-python3-ubuntu</code></td></tr>
+<tr><th>Modo Spark</th><td><code>local[2]</code> / driver com 2 GiB de heap</td></tr>
+<tr><th>Producer - requests / limits</th><td>CPU: 100m / 1; memória: 128Mi / 512Mi</td></tr>
+<tr><th>Spark - requests / limits</th><td>CPU: 1 / 2; memória: 3Gi / 5Gi</td></tr>
+<tr><th>Código</th><td>ConfigMap versionado montado em <code>/app</code></td></tr>
+<tr><th>Credenciais</th><td>Secret <code>lake-access</code>; Secret <code>alpaca-env</code> no Producer de live e download, não no histórico.</td></tr>
+</tbody>
+</table>
+<h2>Ciclo de vida do Job</h2>
+<table class="layer-table">
+<tbody>
+<tr><th>Reinício</th><td><code>restartPolicy: Never</code></td></tr>
+<tr><th>Retentativas</th><td><code>backoffLimit: 0</code></td></tr>
+<tr><th>Prazo máximo</th><td>3.600 segundos (1 hora)</td></tr>
+<tr><th>TTL após término</th><td>600 segundos (10 minutos)</td></tr>
+</tbody>
+</table>
+<p class="layer-inline-note">Spark opera em modo local dentro de um contêiner, sem pods executores distribuídos. O prazo do Job não é a duração da ingestão.</p>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>scripts/cluster.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 40" class="slide" hidden="" id="slide-40" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Monitoramento: </span>monitor.py</h1>
+<p><strong>Observação do Job e dos logs em tempo real</strong></p>
+<p>A função <code>observe()</code> acompanha os Jobs de live, histórico e download a partir da máquina local. A seleção das visualizações depende do modo de execução e do ambiente do terminal.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de monitoramento</h2>
+<div aria-label="Fluxo de execução" class="layer-flow">
+<span>monitor.observe()</span><b aria-hidden="true">→</b>
+<span>Consultar Job e UID</span><b aria-hidden="true">→</b>
+<span>Consultar pod</span><b aria-hidden="true">→</b>
+<span>Identificar contêineres</span><b aria-hidden="true">→</b>
+<span>Iniciar visualizações</span><b aria-hidden="true">→</b>
+<span>Complete / Failed</span>
+</div>
+<h2>Consulta do estado</h2>
+<pre class="layer-code"><code>state = json.loads(cluster.kube(
+                  "get", "job", job, "-o", "json"
+              ))
+              if state["metadata"]["uid"] != uid:
+                  raise RuntimeError("The active job was replaced")</code></pre>
+<h2>Principais funções</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>observe()</code></th><td>Consulta o Job e seus pods a cada 2 segundos; abre visualizações elegíveis.</td></tr>
+<tr><th><code>log_command()</code></th><td>Monta o comando kubectl para a visualização escolhida.</td></tr>
+<tr><th><code>stream()</code></th><td>Lê stdout e filtra logs por camada quando necessário.</td></tr>
+<tr><th><code>follow()</code></th><td>Atende ao comando manual <code>main.py watch</code>, com conexão própria ao AKS.</td></tr>
+</tbody>
+</table>
+</section>
+<section class="layer-panel">
+<h2>Visualizações por modo de execução</h2>
+<table class="layer-table">
+<tbody>
+<tr><th>Broker</th><td>Logs do pod <code>kafka-0</code>, nos três modos.</td></tr>
+<tr><th>Kafka</th><td>Console consumer do tópico, com offset (live e histórico, no Windows interativo).</td></tr>
+<tr><th>Producer</th><td>Logs da aquisição, replay ou captura, conforme o modo.</td></tr>
+<tr><th>Spark</th><td>Logs completos do Spark (live e histórico).</td></tr>
+<tr><th>Bronze / Silver / Gold / CSV</th><td>Logs filtrados do Spark (live e histórico, no Windows interativo).</td></tr>
+</tbody>
+</table>
+<pre class="layer-code"><code>return [*base, "logs", "-f", pod, "-c",
+                      "spark" if view in LAYERS else view]</code></pre>
+<h2>Finalização</h2>
+<ul class="layer-list">
+<li>Live e histórico: oito visualizações no Windows interativo; três nos demais ambientes. Download: duas visualizações (Broker e Producer), sem Spark.</li>
+<li>Detecta as condições Kubernetes <code>Complete</code> ou <code>Failed</code>.</li>
+<li>Encerra os subprocessos locais no bloco <code>finally</code>, inclusive em caso de erro.</li>
+</ul>
+<p class="layer-inline-note">O monitoramento não cria pods. O comando destroy não utiliza <code>observe()</code>.</p>
+</section>
+</div>
+<div aria-label="Componentes relacionados" class="consumption-paths">
+<div><strong>kubectl logs -f</strong><span>Logs contínuos</span></div>
+<div><strong>kubectl exec</strong><span>Mensagens Kafka</span></div>
+<div><strong>terminal_layout.py</strong><span>Posicionamento das janelas</span></div>
+</div>
+<div class="source"><b>Referência</b> <code>scripts/monitor.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 41" class="slide" hidden="" id="slide-41" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Monitoramento: </span>terminal_layout.py</h1>
+<p><strong>Organização das janelas de logs no Windows</strong></p>
+<p>Calcula a posição e o tamanho dos consoles locais para que as visualizações abertas pelo <code>monitor.py</code> ocupem a área útil do monitor sem sobreposição.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de execução</h2>
+<div aria-label="Fluxo de execução" class="layer-flow">
+<span>monitor.observe()</span><b aria-hidden="true">→</b>
+<span>work_area()</span><b aria-hidden="true">→</b>
+<span>tiles(area, count)</span><b aria-hidden="true">→</b>
+<span>conhost.exe</span><b aria-hidden="true">→</b>
+<span>place_console()</span>
+</div>
+<h2>Cálculo da grade</h2>
+<pre class="layer-code"><code>columns = min(count, 2 if right - left &gt;=
+                            bottom - top else 1)
+              rows = (count + columns - 1) // columns
+              # Cada posição retorna (x, y, width, height).</code></pre>
+<h2>Principais funções</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>work_area()</code></th><td>Consulta a API Win32 para obter a área útil do monitor em primeiro plano.</td></tr>
+<tr><th><code>tiles()</code></th><td>Divide a área em linhas e colunas, calculando os retângulos em pixels.</td></tr>
+<tr><th><code>place_console()</code></th><td>Define título, restaura e posiciona o console via Win32.</td></tr>
+</tbody>
+</table>
+<p class="layer-inline-note">O cálculo utiliza a área útil, descontando espaços reservados pelo sistema, como a barra de tarefas.</p>
+</section>
+<section class="layer-panel">
+<h2>Distribuição dos consoles por execução</h2>
+<table aria-label="Distribuição de oito consoles em monitor horizontal" class="layer-table">
+<caption>Live e histórico - monitor horizontal, 2 colunas × 4 linhas</caption>
+<tbody>
+<tr><td><strong>Broker</strong></td><td><strong>Producer</strong></td></tr>
+<tr><td><strong>Spark</strong></td><td><strong>Kafka</strong></td></tr>
+<tr><td><strong>Bronze</strong></td><td><strong>Silver</strong></td></tr>
+<tr><td><strong>Gold</strong></td><td><strong>CSV</strong></td></tr>
+</tbody>
+</table>
+<table aria-label="Distribuição dos consoles no download" class="layer-table">
+<caption>Download - monitor horizontal, 2 colunas × 1 linha</caption>
+<tbody><tr><td><strong>Broker</strong></td><td><strong>Producer</strong></td></tr></tbody>
+</table>
+<h2>Decisões de implementação</h2>
+<ul class="layer-list">
+<li>Monitor horizontal: até duas colunas. Monitor vertical: uma coluna.</li>
+<li>A última linha ocupa toda a largura quando possui somente uma janela.</li>
+<li>O processo de monitoramento transmite as coordenadas como argumentos para cada visualização.</li>
+<li><code>ctypes</code> permite acessar <code>user32</code> e <code>kernel32</code> sem instalar bibliotecas adicionais de interface gráfica.</li>
+</ul>
+<pre class="layer-code"><code>terminal_layout.place_console(
+                  f"{cluster.SYMBOL} | {view.upper()}",
+                  *map(int, bounds)
+              )</code></pre>
+<div class="layer-callout">Recurso de monitoramento local em Windows interativo para os três modos de sessão. Destroy não abre consoles de monitoramento.</div>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>scripts/terminal_layout.py · scripts/monitor.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 42" class="slide" hidden="" id="slide-42" lang="pt-BR">
+<header class="objective" lang="pt-BR">
+<h1><span class="accent">Infraestrutura: </span>watcher.py</h1>
+<p><strong>Limpeza condicional do Azure Network Watcher</strong></p>
+<p>Gerencia o <code>NetworkWatcherRG</code>, grupo de recursos externo ao conjunto gerenciado pelo Terraform. É acionado exclusivamente no desprovisionamento (<code>destroy</code>), após a execução do Terraform, sem criar pods ou Jobs.</p>
+</header>
+<div class="medallion-content">
+<div class="layer-columns gold-columns">
+<section class="layer-panel">
+<h2>Fluxo de desprovisionamento</h2>
+<div aria-label="Fluxo de execução" class="layer-flow">
+<span>main.py: destroy</span><b aria-hidden="true">→</b>
+<span>Identificar região</span><b aria-hidden="true">→</b>
+<span>infra("destroy")</span><b aria-hidden="true">→</b>
+<span>watcher.cleanup(region)</span><b aria-hidden="true">→</b>
+<span>Verificar dependências</span><b aria-hidden="true">→</b>
+<span>Excluir se elegível</span>
+</div>
+<h2>Ponto de chamada em main.py</h2>
+<pre class="layer-code"><code>infra("destroy")
+              if region:
+                  watcher.cleanup(region)
+              elif watcher.exists():
+                  print("NetworkWatcherRG remains. ...")</code></pre>
+<h2>Principais funções</h2>
+<table class="layer-table">
+<tbody>
+<tr><th><code>exists()</code></th><td>Consulta a existência de NetworkWatcherRG via Azure CLI.</td></tr>
+<tr><th><code>cleanup(region)</code></th><td>Verifica recursos e dependências antes de excluir os watchers elegíveis e o grupo vazio.</td></tr>
+</tbody>
+</table>
+<p class="layer-inline-note">A região é obtida do grupo do projeto antes do destroy ou pelo argumento --watcher-region.</p>
+</section>
+<section class="layer-panel">
+<h2>Critérios de preservação</h2>
+<table class="layer-table">
+<tbody>
+<tr><th>Recursos compartilhados</th><td>Preserva o grupo se houver recursos de outro tipo ou de outra região.</td></tr>
+<tr><th>Redes virtuais</th><td>Preserva o grupo se existir VNet na região.</td></tr>
+<tr><th>Flow logs</th><td>Preserva os recursos se houver logs de fluxo.</td></tr>
+<tr><th>Connection monitors</th><td>Preserva os recursos se houver monitoramento de conexões.</td></tr>
+<tr><th>Grupo não vazio</th><td>Preserva o grupo se ainda contiver recursos após a limpeza.</td></tr>
+</tbody>
+</table>
+<h2>Remoção automática</h2>
+<pre class="layer-code"><code>az("resource", "delete", "--ids", resource["id"])
+              # Após confirmar que o grupo está vazio:
+              az("group", "delete", "-n", GROUP, "--yes")</code></pre>
+<div class="layer-callout">A exclusão é feita sem confirmação adicional apenas quando as verificações permitem. Recursos compartilhados são preservados.</div>
+<p class="layer-inline-note">Não confundir watcher.py (limpeza de recursos Azure) com monitor.py (observação da sessão Kubernetes).</p>
+</section>
+</div>
+<div class="source"><b>Referência</b> <code>scripts/watcher.py · main.py</code></div>
+</div>
+</section>
+<section aria-label="Slide 43" class="slide" hidden="" id="slide-43">
+<header class="objective" lang="pt-BR">
+<h1>Orquestração do modo live</h1>
+<p>
+            A execução do pipeline em tempo real é iniciada pelo comando <code>python main.py live</code>. O <b>main.py</b> interpreta os argumentos, valida a assinatura Azure e estabelece a conexão com o cluster AKS por meio do <b>cluster.py</b>, delegando a inicialização da sessão ao <b>session_launcher.py</b>.
+          </p>
+<h3>Inicialização e execução da sessão</h3>
+<p>
+            O <b>session_launcher.py</b> verifica a existência de sessões anteriores, identifica a versão ativa do código e utiliza as especificações fornecidas pelo <b>cluster.py</b> para criar um Kubernetes Job. O Job executa um pod com dois contêineres: <b>Producer</b>, responsável pela aquisição e publicação das negociações no Kafka, e <b>Spark</b>, responsável pelo processamento das camadas Bronze, Silver e Gold. Os contêineres compartilham um volume temporário (<code>emptyDir</code>) para sincronização e comunicação do estado da execução.
+          </p>
+<h3>Monitoramento e observabilidade</h3>
+<p>
+            Após a submissão do Job, o <b>monitor.py</b> acompanha o estado dos recursos Kubernetes e inicializa subprocessos para visualização das mensagens do Kafka e dos logs dos contêineres. O <b>terminal_layout.py</b> utiliza a API Win32 para dimensionar e distribuir os terminais na área útil da tela, permitindo acompanhar simultaneamente as diferentes etapas do processamento.
+          </p>
+</header>
+<div class="panel content">
+<figure class="content-image">
+<img alt="Fluxo de orquestração, execução e monitoramento do pipeline no modo live" data-image="live_orchestration" src="assets/PT/fluxo-modo-live-AKS.png"/>
+</figure>
+<div class="cards cols0"></div>
+</div>
+</section>
+<section aria-label="Slide 44" class="slide" hidden="" id="slide-44">
+<header class="objective" lang="pt-BR">
+<h1>Arquitetura orientada a custo</h1>
+<p>
+            Parte importante das decisões técnicas deste projeto foi motivada pela necessidade de
+            <b>reduzir o custo de execução</b> e manter a plataforma simples de operar em um ambiente
+            acadêmico. Em vez de adotar uma arquitetura distribuída completa, o pipeline foi desenhado
+            para funcionar com <b>um único nó no AKS</b>, <b>um único broker Kafka</b> e <b>um contêiner Spark
+            em modo <code>local[2]</code></b>, suficiente para demonstrar ingestão, processamento e consumo
+            analítico sem exigir uma infraestrutura mais cara.
+          </p>
+<h3>Decisões que ajudam a reduzir custo</h3>
+<table class="layer-table">
+<tbody>
+<tr><th>AKS com 1 nó</th><td>Reduz o número de máquinas virtuais provisionadas.</td></tr>
+<tr><th>Spark em <code>local[2]</code></th><td>Evita o uso de executores distribuídos e simplifica a execução.</td></tr>
+<tr><th>Bronze, Silver e Gold no mesmo contêiner</th><td>Compartilha a mesma JVM e a mesma SparkSession.</td></tr>
+<tr><th>Kafka com 1 broker</th><td>Reduz custo computacional e de armazenamento.</td></tr>
+<tr><th>Replicação Kafka = 1</th><td>Evita cópias redundantes dos dados.</td></tr>
+<tr><th>Storage Standard LRS</th><td>Usa uma opção de armazenamento mais econômica.</td></tr>
+<tr><th>Checkpoints e controle de versão</th><td>Evita reprocessamento desnecessário.</td></tr>
+<tr><th><code>terraform destroy</code></th><td>Permite remover a infraestrutura após o uso.</td></tr>
+</tbody>
+</table>
+<h3>Trade-offs da decisão</h3>
+<p>
+            Essa arquitetura é financeiramente eficiente, mas faz concessões importantes. O projeto
+            <b>não prioriza alta disponibilidade</b>, <b>escalabilidade horizontal</b> nem
+            <b>tolerância a falhas</b> no mesmo nível de uma plataforma produtiva corporativa.
+            Em outras palavras, trata-se de uma solução adequada para <b>prova de conceito</b>,
+            <b>demonstração técnica</b> e <b>ambiente de aprendizado</b>, mas não de uma referência
+            final para produção em larga escala.
+          </p>
+<h3>Resumo arquitetural</h3>
+<p>
+            A economia não ocorre porque o Spark em <code>local[2]</code> “cobra menos” diretamente,
+            e sim porque essa configuração permite usar uma infraestrutura menor. O principal objetivo
+            foi encontrar um equilíbrio entre <b>funcionalidade</b>, <b>baixo custo</b> e
+            <b>simplicidade operacional</b>.
+          </p>
+</header>
+</section>
+<section aria-label="Slide 45" class="slide" hidden="" id="slide-45" lang="pt-BR"><header class="objective"><h1><span>Exportação: CSV</span></h1><p><span>Os arquivos CSV disponibilizam uma fotografia da tabela Gold para download. O BI continua lendo diretamente o Delta Lake.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span class="copy-pt">Fluxo opcional de exportação</span><span class="copy-en">Optional export flow</span></h2><div class="layer-flow"><span><span class="copy-pt">Gold Delta</span><span class="copy-en">Gold Delta</span></span><b aria-hidden="true">→</b><span><span class="copy-pt">Snapshot versionado</span><span class="copy-en">Versioned snapshot</span></span><b aria-hidden="true">→</b><span><span class="copy-pt">CSV</span><span class="copy-en">CSV</span></span><b aria-hidden="true">→</b><span><span class="copy-pt">Azure Blob</span><span class="copy-en">Azure Blob</span></span></div><pre class="layer-code"><code>exports/&lt;SYMBOL&gt;/datamarts/gold-time-windows/
+  source-gold-version=&lt;N&gt;.csv</code></pre><ul class="layer-list"><li><span class="copy-pt">Exportação opcional e finita; não integra o caminho live.</span><span class="copy-en">Optional finite export; not part of the live path.</span></li><li><span class="copy-pt">Exporta um snapshot Gold fixado por versionAsOf.</span><span class="copy-en">Exports a Gold snapshot pinned by versionAsOf.</span></li><li><span class="copy-pt">Cada versão é exportada uma vez; uma falha pode ser repetida.</span><span class="copy-en">Each version is exported once; a failed export can be retried.</span></li></ul><p><span>Marcador: checkpoints/&lt;SYMBOL&gt;/gold-streaming-export/last-success</span></p></section><section class="layer-panel"><h2><span>Conteúdo do CSV</span></h2><pre class="layer-code"><code>symbol,window_start,window_end,trade_count,
+volume,mean_price,vwap,open,high,low,close</code></pre><table class="layer-table"><tbody><tr><th><span>Granularidade</span></th><td><span>Ativo + início + fim</span></td></tr><tr><th><span>Horário</span></th><td><span>UTC, ISO 8601</span></td></tr><tr><th><span>Preços</span></th><td><span>Cinco casas decimais</span></td></tr><tr><th><span>Histórico</span></th><td><span>Snapshots versionados; não somar versões</span></td></tr></tbody></table><p><span>As janelas sobrepostas também não devem ser somadas para produzir totais de sessão.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/gold/export.py · workloads/gold/build.py</code></div></div></section>
+<section aria-label="Slide 46" class="slide" hidden="" id="slide-46" lang="pt-BR"><header class="objective"><h1><span>Delta Lake: onde estão as tabelas?</span></h1><p><span>O ADLS Gen2 mantém as três tabelas Delta e os checkpoints separados por ativo; os arquivos CSV ficam em exports.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Dados e checkpoints</span></h2><pre class="layer-code"><code>data/&lt;SYMBOL&gt;/
+  bronze/          # Delta
+  silver/          # Delta
+  gold_streaming/  # Delta
+
+checkpoints/&lt;SYMBOL&gt;/
+  bronze/
+  silver/
+  gold_streaming/
+  gold-streaming-export/last-success</code></pre><p><span>Bronze/Silver usam append; Gold usa complete. O log Delta registra versões comprometidas.</span></p></section><section class="layer-panel"><h2><span>Acesso e exportações</span></h2><pre class="layer-code"><code>abfss://data@&lt;ACCOUNT&gt;.dfs.core.windows.net/
+  &lt;SYMBOL&gt;/gold_streaming
+
+exports/&lt;SYMBOL&gt;/
+  history/
+  history/windows/
+  datamarts/gold-time-windows/</code></pre><p><span>DuckDB usa delta_scan para ler a versão comprometida. O CSV é uma saída paralela.</span></p><p><span>Preserve o state Terraform e os checkpoints. Destruir a conta remove os dados; versões antigas não são apagadas pela migração.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/common.py · workloads/gold/build.py · workloads/gold/export.py</code></div></div></section>
+<section aria-label="Slide 47" class="slide" hidden="" id="slide-47" lang="pt-BR">
+<header class="objective"><h1><span class="accent">Delta Lake: </span>DBeaver Community (conexão)</h1><p>O DBeaver utiliza uma conexão JDBC com um arquivo DuckDB local. Os dados permanecem no ADLS Gen2; o arquivo local armazena as definições das views.</p></header>
+<div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2>1. Identificar assinatura e armazenamento</h2><pre class="layer-code"><code>az login --use-device-code
+az account show --query name -o tsv
+az storage account list -g rg-market-streaming --query "[?tags.project=='stock-market-streaming-pipeline'].name" -o tsv
+(Get-Content .\config.json -Raw | ConvertFrom-Json).symbol</code></pre><h2>2. Criar caminho local</h2><pre class="layer-code"><code>New-Item -ItemType Directory -Force .\duck-db | Out-Null
+$dbPath = Join-Path (Get-Location).Path 'duck-db\market.duckdb'
+$dbPath</code></pre></section><section class="layer-panel"><h2>3. Configurar o DBeaver</h2><ul class="layer-list"><li>Database → New Database Connection → DuckDB.</li><li>Informar o caminho local, concluir e aceitar o download do driver JDBC.</li><li>Abrir SQL Editor → New SQL Script.</li></ul><h2>4. Verificar acesso de leitura</h2><pre class="layer-code"><code>az storage blob list --account-name &lt;ACCOUNT&gt; --container-name data --auth-mode login --num-results 1 -o json</code></pre><p>O usuário autenticado precisa de acesso de leitura aos blobs (por exemplo, Storage Blob Data Reader no container data). Uma lista vazia não significa falha de autenticação.</p></section></div><div class="source"><b>Referência</b> <code>GOLD_STREAMING.md · stock-market-bi/README.md · onboarding connection instructions</code></div></div>
+</section>
+<section aria-label="Slide 48" class="slide" hidden="" id="slide-48" lang="pt-BR">
+<header class="objective"><h1><span class="accent">Delta Lake: </span>DBeaver Community (SQL)</h1><p>Instale as extensões DuckDB, autentique via Azure CLI e crie três views apontando para as tabelas Delta do ativo configurado.</p></header>
+<div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2>Extensões e autenticação</h2><pre class="layer-code"><code>INSTALL azure;
+INSTALL delta;
+LOAD azure;
+LOAD delta;
+
+CREATE OR REPLACE SECRET market_storage (
+    TYPE azure,
+    PROVIDER credential_chain,
+    CHAIN 'cli',
+    ACCOUNT_NAME 'YOUR_STORAGE_ACCOUNT'
+);</code></pre><h2>Observações</h2><ul class="layer-list"><li>Substituir YOUR_STORAGE_ACCOUNT e NVDA pelos valores do projeto.</li><li>Após reconectar, repetir LOAD e CREATE OR REPLACE SECRET.</li><li>As tabelas precisam ter sido criadas por live ou historical; se Silver já existir, use maintenance gold após deploy.</li></ul></section><section class="layer-panel"><h2>Views locais</h2><pre class="layer-code"><code>CREATE OR REPLACE VIEW bronze AS
+SELECT * FROM delta_scan('az://data/NVDA/bronze');
+
+CREATE OR REPLACE VIEW silver AS
+SELECT * FROM delta_scan('az://data/NVDA/silver');
+
+CREATE OR REPLACE VIEW gold AS
+SELECT * FROM delta_scan('az://data/NVDA/gold_streaming');</code></pre><h2>Consulta de exemplo</h2><pre class="layer-code"><code>SELECT symbol, window_start, window_end, trade_count, volume, mean_price, vwap
+FROM gold
+ORDER BY window_end DESC
+LIMIT 20;</code></pre><p>Atualizar Database Navigator → main → Views. <a href="https://duckdb.org/docs/current/guides/sql_editors/dbeaver">Documentação DBeaver/DuckDB</a> · <a href="https://duckdb.org/docs/stable/extensions/azure">Extensão Azure</a>.</p></section></div><div class="source"><b>Referência</b> <code>GOLD_STREAMING.md · stock-market-bi/README.md · onboarding connection instructions</code></div></div>
+</section>
+<section aria-label="Slide 49" class="slide" hidden="" id="slide-49" lang="pt-BR">
+<header class="objective"><h1><span class="accent">Histórico: </span>captura e exportação</h1><p>O comando download-history executa um Job de captura com um único contêiner Python. Não publica no Kafka nem aciona Spark; cria um arquivo JSON Lines compactado no Azure.</p></header>
+<div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2>Fluxo de captura</h2><div class="layer-flow"><span>main.py</span><b aria-hidden="true">→</b><span>session_launcher.py</span><b aria-hidden="true">→</b><span>source.capture.save()</span><b aria-hidden="true">→</b><span>source.feed.events()</span><b aria-hidden="true">→</b><span>Azure exports</span></div><h2>Intervalo</h2><pre class="layer-code"><code>end = datetime.now(timezone.utc)
+start = end - DURATION
+# DURATION = timedelta(minutes=20)</code></pre><ul class="layer-list"><li>O fim é definido no host antes de criar o Job.</li><li>API REST Alpaca, feed IEX, ordem ascendente, paginação por next_page_token.</li><li>Cada evento é serializado como JSON em uma linha; a janela é [start, end).</li></ul></section><section class="layer-panel"><h2>Arquivo e metadados</h2><pre class="layer-code"><code>exports/&lt;SYMBOL&gt;/history/windows/
+  &lt;UTC_START&gt;.jsonl.gz</code></pre><table class="layer-table"><tbody><tr><th>gzip</th><td>Compressão do arquivo JSONL, não ZIP.</td></tr><tr><th>metadata</th><td>start, end e count.</td></tr><tr><th>historical --capture</th><td>Seleciona arquivo local timestamped ou nome no Azure; sem argumento, usa captura conforme regra do launcher.</td></tr><tr><th>Replay</th><td>Producer descompacta, respeita tempos relativos e envia ao Kafka.</td></tr><tr><th>maintenance capture</th><td>Fluxo separado: arquivo nomeado pelo SHA-256 em exports/<symbol>/history/.</symbol></td></tr></tbody></table><p class="layer-inline-note">Uma janela sem negociações pode gerar uma captura vazia; escolha uma janela populada para demonstrar o replay.</p></section></div><div class="source"><b>Referência</b> <code>main.py · session_launcher.py · workloads/source/capture.py · feed.py · archive.py</code></div></div>
+</section>
+<section aria-label="Slide 50" class="slide" hidden="" id="slide-50" lang="pt-BR">
+<header class="objective"><h1><span class="accent">Orquestração: </span>máquina Python</h1><p>O projeto pode ser operado por uma máquina local ou VM com Python, Azure CLI, kubectl e as dependências necessárias. Um agendador externo chama a CLI; o AKS executa os workloads.</p></header>
+<div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2>Separação de responsabilidades</h2><div class="layer-flow"><span>Agendador externo</span><b aria-hidden="true">→</b><span>Python / main.py</span><b aria-hidden="true">→</b><span>Azure CLI + kubectl</span><b aria-hidden="true">→</b><span>AKS Job</span></div><table class="layer-table"><tbody><tr><th>Host Python</th><td>Inicia operações, transmite parâmetros e acompanha o Job.</td></tr><tr><th>AKS</th><td>Executa Producer e Spark; mantém Kafka.</td></tr><tr><th>ADLS Gen2</th><td>Persiste dados, checkpoints e exportações.</td></tr><tr><th>Agendador</th><td>Windows Task Scheduler ou equivalente; não existe scheduler implantado no repo.</td></tr></tbody></table><h2>Pré-requisitos</h2><ul class="layer-list"><li>Ambiente virtual e dependências do projeto.</li><li>Azure CLI autenticada e ARM_SUBSCRIPTION_ID correspondente.</li><li>Acesso ao cluster e permissões necessárias; .env para a Alpaca quando aplicável.</li></ul></section><section class="layer-panel"><h2>Exemplo de wrapper Python</h2><pre class="layer-code"><code>import subprocess
+import sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+subprocess.run(
+    [sys.executable, str(root / "main.py"), "live"],
+    cwd=root, check=True
+)</code></pre><h2>Controles operacionais</h2><ul class="layer-list"><li>Agendar fora de sobreposição com outra sessão.</li><li>Executar live durante o pregão da fonte IEX.</li><li>Tratar falhas e códigos de saída; não confundir agenda com os intervalos de 15 s do Producer.</li><li>Create/destroy exigem aprovação interativa no Terraform atual; não automatizar sem revisão.</li></ul></section></div><div class="source"><b>Referência</b> <code>README.md - Automate from a Python host · main.py · session_launcher.py</code></div></div>
+</section>
+<section aria-label="Slide 51" class="slide" hidden="" id="slide-51" lang="pt-BR"><header class="objective"><h1><span>BI: React, Node.js e DuckDB</span></h1><p><span>O dashboard consulta snapshots Delta de Silver e Gold via DuckDB. Seus três gráficos (OHLC, volume e VWAP) leem métricas da Gold; a tabela de trades lê Silver.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Arquitetura de consumo</span></h2><div class="layer-flow"><span>Spark / AKS</span><b aria-hidden="true">→</b><span>Delta Lake</span><b aria-hidden="true">→</b><span>DuckDB</span><b aria-hidden="true">→</b><span>Node HTTP</span><b aria-hidden="true">→</b><span>React</span></div><table class="layer-table"><tbody><tr><th><span>reader.js</span></th><td><span>Lê 100 trades e 100 janelas recentes</span></td></tr><tr><th><span>server.js</span></th><td><span>HTTP loopback, cache 1 s</span></td></tr><tr><th><span>app.jsx</span></th><td><span>Polling, estado, tabelas e três gráficos</span></td></tr><tr><th><span>charts.jsx</span></th><td><span>Candles, barras e linhas em SVG</span></td></tr></tbody></table><p><span>O BI não usa arquivos CSV e não recalcula indicadores.</span></p></section><section class="layer-panel"><h2><span>Inicialização local</span></h2><pre class="layer-code"><code>az login --use-device-code
+cd stock-market-bi
+$env:MARKET_STORAGE_ACCOUNT = "&lt;ACCOUNT&gt;"
+npm.cmd ci
+npm.cmd start</code></pre><p><span>Abra http://127.0.0.1:4173. Node.js 22.12+; identidade Azure CLI com leitura de blobs.</span></p><p><span>Polling a cada 1 s; durante consulta em andamento, tenta novamente a cada 1 s. Cada leitura verifica commits novos da Gold; a latência real depende da publicação dos dados. Commits Silver e Gold são independentes.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>stock-market-bi/README.md · reader.js · server.js · app.jsx · charts.jsx</code></div></div></section>
+<section aria-label="Slide 52" class="slide" hidden="" id="slide-52" lang="pt-BR"><header class="objective"><h1><span>BI: OHLC por janela temporal</span></h1><p><span>O gráfico de candles lê open, high, low e close diretamente da Gold, calculados pelo Spark em janelas de 60 segundos.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Origem e granularidade</span></h2><div class="layer-flow"><span>Silver</span><b aria-hidden="true">→</b><span>Spark: 60 s / 15 s</span><b aria-hidden="true">→</b><span>Gold OHLC</span><b aria-hidden="true">→</b><span>React SVG</span></div><table class="layer-table"><tbody><tr><th><span>Open</span></th><td><span>Preço do primeiro trade por ordem composta</span></td></tr><tr><th><span>High</span></th><td><span>Maior preço da janela</span></td></tr><tr><th><span>Low</span></th><td><span>Menor preço da janela</span></td></tr><tr><th><span>Close</span></th><td><span>Preço do último trade por ordem composta</span></td></tr></tbody></table><p><span>Cada vela representa uma janela sobreposta, não um minuto independente de pregão.</span></p></section><section class="layer-panel"><h2><span>Leitura visual</span></h2><svg aria-label="Illustrative OHLC" role="img" viewbox="0 0 400 150" width="100%"><path d="M20 120H380 M20 80H380 M20 40H380" fill="none" stroke="#dce1e4"></path><line stroke="#317d76" stroke-width="2" x1="55" x2="55" y1="48" y2="112"></line><rect fill="#317d76" height="28" width="18" x="46" y="65"></rect><line stroke="#317d76" stroke-width="2" x1="130" x2="130" y1="25" y2="95"></line><rect fill="#317d76" height="35" width="18" x="121" y="40"></rect><line stroke="#ba5961" stroke-width="2" x1="205" x2="205" y1="30" y2="110"></line><rect fill="#ba5961" height="38" width="18" x="196" y="55"></rect><line stroke="#317d76" stroke-width="2" x1="280" x2="280" y1="18" y2="95"></line><rect fill="#317d76" height="33" width="18" x="271" y="34"></rect><line stroke="#317d76" stroke-width="2" x1="355" x2="355" y1="15" y2="78"></line><rect fill="#317d76" height="32" width="18" x="346" y="25"></rect></svg><p><span>Exemplo ilustrativo: corpo = abertura/fechamento; pavios = mínima/máxima.</span></p><p><span>Eixo X: window_end em UTC. A seleção do candle mostra início, fim e os valores OHLC da janela selecionada.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>stock-market-bi/charts.jsx · workloads/gold/build.py</code></div></div></section>
+<section aria-label="Slide 53" class="slide" hidden="" id="slide-53" lang="pt-BR"><header class="objective"><h1><span>BI: Volume por janela</span></h1><p><span>O gráfico de barras exibe a quantidade de ações por janela, lida diretamente do campo volume da Gold. O Spark calcula a agregação; DuckDB e React não a recalculam.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Origem do volume</span></h2><div class="layer-flow"><span>Silver</span><b aria-hidden="true">→</b><span>Spark: sum(size)</span><b aria-hidden="true">→</b><span>Gold: volume</span></div><pre class="layer-code"><code>F.sum("size").alias("volume")</code></pre><p><span>O Spark persiste na Gold a soma das ações negociadas em cada janela.</span></p><p><span>Exemplo: dois trades de 100 e 300 ações resultam em volume = 400.</span></p></section><section class="layer-panel"><h2><span>Volume na BI</span></h2><div class="layer-flow"><span>Gold: volume</span><b aria-hidden="true">→</b><span>DuckDB</span><b aria-hidden="true">→</b><span>Barras SVG</span></div><pre class="layer-code"><code>Chart metric="volume"</code></pre><p><span>O gráfico usa o valor de volume registrado na Gold; não calcula novamente a agregação.</span></p><p><span>Janelas de 60 s avançam 15 s; um trade integra quatro janelas. Não somar barras sobrepostas para inferir o total da sessão.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/gold/build.py · stock-market-bi/charts.jsx</code></div></div></section>
+<section aria-label="Slide 54" class="slide" hidden="" id="slide-54" lang="pt-BR"><header class="objective"><h1><span>BI: VWAP por janela</span></h1><p><span>A curva de VWAP lê o campo vwap da Gold e é exibida por fim da janela UTC; o valor é calculado pelo Spark.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Origem e fórmula</span></h2><pre class="layer-code"><code>SUM(price * size) / SUM(size)</code></pre><p><span>Preço ponderado pela quantidade de ações; o Spark calcula e persiste o vwap na Gold.</span></p><p><span>Para 100 ações a 10 e 300 ações a 12, VWAP = 11,50.</span></p><div class="layer-flow"><span>Gold: vwap</span><b aria-hidden="true">→</b><span>DuckDB</span><b aria-hidden="true">→</b><span>Linha SVG</span></div></section><section class="layer-panel"><h2><span>VWAP no dashboard</span></h2><pre class="layer-code"><code>Chart metric="vwap"</code></pre><p><span>O gráfico e a cotação usam valores de vwap fornecidos pela Gold, sem recalcular a métrica.</span></p><div class="layer-flow"><span>Gold: vwap</span><b aria-hidden="true">→</b><span>app.jsx</span><b aria-hidden="true">→</b><span>cotação do cabeçalho</span></div><p><span>O cabeçalho mostra o VWAP da janela Gold mais recente; eventos atrasados podem alterar métricas.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>workloads/gold/build.py · stock-market-bi/reader.js · charts.jsx · app.jsx</code></div></div></section>
+<section aria-label="Slide 55" class="slide" hidden="" id="slide-55" lang="pt-BR"><header class="objective"><h1><span>BI: Tabelas de registros e atualização</span></h1><p><span>As tabelas mostram registros recentes da Silver e agregações Gold. Os três gráficos permitem selecionar uma janela pelo eixo temporal.</span></p></header><div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2><span>Silver: negociações</span></h2><table class="layer-table"><tbody><tr><th><span>Fonte</span></th><td><span>data/&lt;SYMBOL&gt;/silver</span></td></tr><tr><th><span>Limite</span></th><td><span>100 trades, ordem decrescente</span></td></tr><tr><th><span>Colunas</span></th><td><span>Horário bruto, ativo, bolsa, ID, preço, size e tape</span></td></tr></tbody></table><p><span>A tabela Silver preserva o instante original de cada evento.</span></p></section><section class="layer-panel"><h2><span>Gold: janelas temporais</span></h2><table class="layer-table"><tbody><tr><th><span>Fonte</span></th><td><span>data/&lt;SYMBOL&gt;/gold_streaming</span></td></tr><tr><th><span>Limite</span></th><td><span>100 janelas, window_end decrescente</span></td></tr><tr><th><span>Colunas</span></th><td><span>Início, fim, contagem, volume, média, VWAP e OHLC</span></td></tr></tbody></table><p><span>O BI consulta atualizações a cada 1 s e plota os novos dados quando há commit disponível na Gold. A latência também depende do processamento e do commit; se a Gold não existir, o leitor retorna um aviso.</span></p><p><span>As tabelas não substituem o histórico completo do Delta Lake.</span></p></section></div><div class="source"><b><span>Referência</span></b> <code>stock-market-bi/reader.js · app.jsx · server.js</code></div></div></section>
+<section aria-label="Slide 56" class="slide" hidden="" id="slide-56" lang="pt-BR">
+<header class="objective"><h1>Considerações finais</h1><p>A plataforma demonstra o ciclo completo de engenharia de dados: aquisição de eventos, mensageria, processamento incremental, modelagem analítica, persistência transacional e consumo dos resultados.</p></header>
+<div class="medallion-content"><div class="layer-columns gold-columns"><section class="layer-panel"><h2>Resultados e decisões</h2><ul class="layer-list"><li>Terraform e Kubernetes tornam a infraestrutura reproduzível e a execução controlável.</li><li>Kafka desacopla a aquisição de eventos do processamento.</li><li>Spark e Delta Lake sustentam as camadas Medallion, com checkpoints e versões.</li><li>A mesma arquitetura suporta ingestão ao vivo e replay histórico.</li><li>CSV, SQL e BI oferecem três interfaces independentes de consumo.</li></ul></section><section class="layer-panel"><h2>Limitações e evolução</h2><ul class="layer-list"><li>Um único nó, broker e Spark local reduzem custo, mas limitam escala e disponibilidade.</li><li>O processamento e os commits determinam a latência real; não há SLA de atualização por intervalo.</li><li>Em produção, avaliar redundância, executores distribuídos, segurança e observabilidade.</li><li>Preservar capturas e resultados antes do destroy; a infraestrutura é descartável.</li><li>Gold usa complete sem watermark: o estado pode crescer; avaliar retenção e estratégia de eventos atrasados em produção.</li></ul><h2>Síntese</h2><p><b>Uma arquitetura de baixo custo para compreender, testar e evoluir um pipeline de streaming de ponta a ponta.</b></p></section></div></div>
+</section>
+<section aria-label="Slide 57" class="slide" hidden="" id="slide-57" lang="pt-BR" style="position:relative;overflow:hidden;isolation:isolate;background:#101317;color:white;">
+<div style="position:absolute;inset:0;z-index:-2;"><img alt="" data-expand="false" data-image="cover" src="assets/cover.jpg" style="display:block;width:100%;height:100%;object-fit:cover;object-position:center;"/></div>
+<div aria-hidden="true" style="position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(16,19,23,.9),rgba(16,19,23,.28));"></div>
+<div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:8%;color:#fff;">
+<p class="eyebrow" style="color:#d4e7ed;letter-spacing:.15em;">MARKET PULSE · STARTUP ONE TEAM</p>
+<blockquote style="max-width:78%;margin:1.5rem 0;color:#fff;font-size:clamp(1.5rem,3vw,3.3rem);font-weight:600;line-height:1.24;">“O valor dos dados não está apenas em capturá-los, mas em transformá-los em informação que pode ser compreendida e utilizada.”</blockquote>
+<h1 style="color:#fff;font-size:clamp(2rem,5vw,5rem);margin:1rem 0 0;">Obrigado.</h1>
+</div>
+</section>
+<!-- End of Slides -->
+<!-- Reference indexes and the image viewer are shared by every slide. -->
+<dialog id="refDialog">
+<div class="dh">
+<h2 id="refTitle"></h2>
+<button onclick="this.closest('dialog').close()">Close</button>
+</div>
+<input aria-label="Search reference" class="find" id="find" placeholder="Find a file, function or operation" type="search"/>
+<div id="codeRefs">
+<details>
+<summary>**/__pycache__/</summary>
+<p>Interpreter-generated bytecode for imported project modules.</p>
+<dl></dl>
+</details>
+<details>
+<summary>.gitignore</summary>
+<p>
+              Declares which local, generated and environment artifacts Git
+              should ignore.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>config.json</summary>
+<p>
+              Selects one symbol for jobs, topic, storage paths and BI. This
+              archive selects NVDA.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>infra/.terraform.lock.hcl</summary>
+<p>Pins provider selections and their package checksums.</p>
+<dl></dl>
+</details>
+<details>
+<summary>infra/.terraform/</summary>
+<p>
+              Terraform-managed provider installation, including the
+              platform-specific binary and provider license.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>infra/main.tf</summary>
+<p>
+              Defines the Azure resource group, private HNS storage, three
+              containers, single-node AKS, outputs and optional cluster-user
+              role assignment.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>infra/platform.auto.tfvars.json</summary>
+<p>
+              Selects Standard_D4s_v4 as the AKS VM size used in region/quota
+              checks.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>infra/terraform.tfstate</summary>
+<p>
+              Current Terraform resource and ownership state. The lifecycle
+              wrapper reads its group and region.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>infra/terraform.tfstate.backup</summary>
+<p>Previous state snapshot kept by Terraform for recovery.</p>
+<dl></dl>
+</details>
+<details>
+<summary>main.py</summary>
+<p>Operator entry point and command dispatcher.</p>
+<dl>
+<dt>parse</dt>
+<dd>
+                Builds the CLI grammar, enforces choices and flattens
+                maintenance subcommands into actions.
+              </dd>
+<dt>infra</dt>
+<dd>
+                Executes the requested Terraform lifecycle action through
+                PowerShell.
+              </dd>
+<dt>history</dt>
+<dd>
+                Sets storage access, then captures a UTC range or transfers
+                verified content-addressed archives.
+              </dd>
+<dt>execute</dt>
+<dd>
+                Routes by action, verifies the subscription and selects session
+                or standalone jobs.
+              </dd>
+<dt>main</dt>
+<dd>Parses arguments and dispatches the requested operation.</dd>
+</dl>
+</details>
+<details>
+<summary>requirements.txt</summary>
+<p>
+              Host-side Python dependencies for Azure storage, REST, environment
+              loading and PySpark.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>scripts/azure.ps1</summary>
+<p>Shared CLI invocation and subscription checks.</p>
+<dl>
+<dt>Invoke-Tool</dt>
+<dd>
+                Runs an external command and turns a nonzero exit code into a
+                PowerShell error.
+              </dd>
+<dt>Get-ProjectSubscription</dt>
+<dd>
+                Requires ARM_SUBSCRIPTION_ID to match the Azure CLI session.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>scripts/cluster.py</summary>
+<p>
+              Bundles code and runs finite Kubernetes jobs in market-streaming.
+            </p>
+<dl>
+<dt>call</dt>
+<dd>
+                Executes a tool, checks its exit status and returns trimmed
+                stdout.
+              </dd>
+<dt>az</dt>
+<dd>Runs Azure CLI in TSV mode with errors only.</dd>
+<dt>kube</dt>
+<dd>Runs kubectl scoped to the project namespace.</dd>
+<dt>connected</dt>
+<dd>
+                Obtains temporary AKS credentials and restores the prior
+                kubeconfig on exit.
+              </dd>
+<dt>apply</dt>
+<dd>Server-side applies a JSON manifest.</dd>
+<dt>alpaca_credentials</dt>
+<dd>
+                Publishes the local .env as a secret or checks for an existing
+                one.
+              </dd>
+<dt>lake</dt>
+<dd>
+                Finds the single tagged project account and obtains its key for
+                workloads.
+              </dd>
+<dt>bundle</dt>
+<dd>
+                Deploys Kafka and its topic, packages Python and job templates,
+                and updates the active pointer to an immutable content-hashed
+                ConfigMap.
+              </dd>
+<dt>bootstrap</dt>
+<dd>
+                Creates the namespace and lake secret, then publishes the
+                release.
+              </dd>
+<dt>ready</dt>
+<dd>
+                Checks group, cluster, storage, namespace, Kafka readiness, lake
+                secret and active release.
+              </dd>
+<dt>job_spec</dt>
+<dd>
+                Builds the producer or local Spark container spec, resource
+                limits, mounts and Job lifecycle.
+              </dd>
+<dt>run_job</dt>
+<dd>
+                Instantiates a pinned template, checks its UID, waits for
+                completion and removes successful jobs.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>scripts/infra.ps1</summary>
+<p>
+              Lifecycle entry point. Loads the three PowerShell helper files and
+              invokes Terraform in the selected subscription.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>scripts/monitor.py</summary>
+<p>Maps log views to the broker or a session container.</p>
+<dl>
+<dt>log_command</dt>
+<dd>
+                Builds a console consumer, broker log or container log command.
+              </dd>
+<dt>stream</dt>
+<dd>
+                Follows stdout and filters layer-specific tags where needed.
+              </dd>
+<dt>follow</dt>
+<dd>Opens an AKS connection for a requested watch view.</dd>
+<dt>observe</dt>
+<dd>
+                Watches job and pod status, starts eligible viewers, detects
+                completion or failure and cleans up viewer processes.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>scripts/regions.ps1</summary>
+<p>
+              Chooses a region that policy, resource availability and capacity
+              allow.
+            </p>
+<dl>
+<dt>Get-LocationPolicies</dt>
+<dd>Extracts enforced location policies and their exclusions.</dd>
+<dt>Get-PolicyRegionIssue</dt>
+<dd>
+                Tests policies against the subscription and applicable resource
+                groups.
+              </dd>
+<dt>Get-RegionIssue</dt>
+<dd>
+                Checks AKS availability, SKU restrictions, and regional and
+                family vCPU quotas.
+              </dd>
+<dt>Select-ProjectRegion</dt>
+<dd>
+                Tries preferred regions, then remaining AKS regions for the
+                configured node size.
+              </dd>
+<dt>Select-StorageRegion</dt>
+<dd>
+                Selects a registered, policy-allowed storage region from the
+                three candidates.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>scripts/terminal_layout.py</summary>
+<p>Positions Windows log consoles within the launch monitor.</p>
+<dl>
+<dt>tiles</dt>
+<dd>
+                Divides the work area into non-overlapping rows and columns.
+              </dd>
+<dt>work_area</dt>
+<dd>
+                Reads the foreground monitor’s available bounds using Win32.
+              </dd>
+<dt>place_console</dt>
+<dd>Titles, restores, sizes and positions a console window.</dd>
+</dl>
+</details>
+<details>
+<summary>scripts/terraform.ps1</summary>
+<p>Validates state ownership before provisioning or destruction.</p>
+<dl>
+<dt>Get-ManagedProjectRegion</dt>
+<dd>
+                Reads state and verifies subscription and resource-group
+                ownership before reusing its region.
+              </dd>
+<dt>Assert-NoExistingGroups</dt>
+<dd>
+                Stops if an existing project or node group would collide with an
+                unmanaged checkout.
+              </dd>
+<dt>Assert-ProjectProviders</dt>
+<dd>Checks that five Azure resource providers are registered.</dd>
+<dt>Invoke-ProjectTerraform</dt>
+<dd>
+                Initializes and validates the default workspace, selects a
+                region and runs the action. Storage mode targets the containers
+                and dependencies.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>scripts/watcher.py</summary>
+<p>
+              Handles Azure-created NetworkWatcherRG outside the Terraform
+              project group.
+            </p>
+<dl>
+<dt>exists</dt>
+<dd>Checks whether the global watcher group exists.</dd>
+<dt>cleanup</dt>
+<dd>
+                Retains shared resources and regional dependencies. Deletes
+                eligible watcher resources and then the empty group.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>session_launcher.py</summary>
+<p>
+              Constructs one session Job and handles local capture selection.
+            </p>
+<dl>
+<dt>with_status</dt>
+<dd>
+                Wraps a container command so its exit code is atomically
+                published to its peer.
+              </dd>
+<dt>clear_finished</dt>
+<dd>
+                Rejects an active session. Expires a terminal job using its UID
+                and waits for its name to become free.
+              </dd>
+<dt>prepare_capture</dt>
+<dd>
+                Selects an explicit or latest local window, validates symbol,
+                sequence and bounds, then uploads or verifies the existing blob
+                by hash.
+              </dd>
+<dt>launch</dt>
+<dd>
+                Pins the current release, chooses one or two containers, mounts
+                status and secrets, creates the Job and opens its monitors.
+              </dd>
+</dl>
+</details>
+<details><summary>stock-market-bi/README.md</summary><p>Local BI setup, Azure authentication, permissions and refresh troubleshooting. All charts read Gold temporal aggregates.</p></details>
+<details><summary>stock-market-bi/app.jsx</summary><p>Owns polling, dashboard layout, headline VWAP and data grids.</p><dl><dt>useSnapshot</dt><dd>Polls every 60 seconds or every two seconds during progress.</dd><dt>Dashboard</dt><dd>Renders five Gold charts and both record tables.</dd><dt>Records</dt><dd>Renders the latest Silver and Gold rows.</dd><dt>Clock</dt><dd>Shows UTC time.</dd></dl></details>
+<details><summary>stock-market-bi/charts.jsx</summary><p>Interactive SVG candlesticks, bars and price lines over event-time windows.</p><dl><dt>Chart</dt><dd>Scales the axes, draws selected metric, tracks active window and follows latest data.</dd><dt>format</dt><dd>Formats values for axes and chart detail.</dd></dl></details>
+<details>
+<summary>stock-market-bi/index.html</summary>
+<p>
+              Vite entry shell with the React mount and market-symbol metadata
+              placeholder.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>stock-market-bi/package-lock.json</summary>
+<p>Locks npm package resolutions for reproducible installation.</p>
+<dl></dl>
+</details>
+<details>
+<summary>stock-market-bi/package.json</summary>
+<p>
+              Defines dependencies, minimum Node version and the start script
+              that builds Vite assets then launches Node.
+            </p>
+<dl></dl>
+</details>
+<details><summary>stock-market-bi/reader.js</summary><p>Local DuckDB connection and committed Delta reads.</p><dl><dt>openReader</dt><dd>Loads Azure and Delta extensions and uses CLI credentials.</dd><dt>createReader</dt><dd>Returns latest 100 Silver trades and 100 Gold windows; warns if Gold unavailable.</dd></dl></details>
+<details>
+<summary>stock-market-bi/server.js</summary>
+<p>
+              Loopback Node HTTP server for built assets and the snapshot API.
+            </p>
+<dl>
+<dt>report</dt>
+<dd>Records the current query stage and its start time.</dd>
+<dt>refresh</dt>
+<dd>
+                Shares in-flight work and caches successes or failures for 55
+                seconds.
+              </dd>
+<dt>HTTP handler</dt>
+<dd>
+                Checks host and method, reports in-flight work with 202, serves
+                snapshots or assets and returns errors.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>stock-market-bi/style.css</summary>
+<p>
+              Defines the navy gradient, white panels, compact status bar, chart
+              palette and responsive layout used as the visual reference here.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>tests/test_layout.py</summary>
+<p>Defines LayoutTests for Windows console placement.</p>
+<dl>
+<dt>test_tiles_cover_work_area_without_overlap</dt>
+<dd>
+                Checks bounds, complete area coverage and disjoint tiles across
+                orientations.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>tests/test_operator.py</summary>
+<p>
+              Blob is an in-memory storage double. OperatorChecks covers
+              archive, release and cleanup paths.
+            </p>
+<dl>
+<dt>__init__</dt>
+<dd>Creates the test blob store.</dd>
+<dt>get_blob_client</dt>
+<dd>Selects a test blob by key.</dd>
+<dt>upload_blob</dt>
+<dd>Stores the supplied bytes.</dd>
+<dt>download_blob</dt>
+<dd>Selects the requested stored bytes.</dd>
+<dt>readinto</dt>
+<dd>Writes mock blob contents into the supplied stream.</dd>
+<dt>test_backup_rebuild_restore</dt>
+<dd>
+                Round-trips a hashed archive and rejects a damaged local copy.
+              </dd>
+<dt>test_replay_pipeline_order_and_version</dt>
+<dd>
+                Asserts replay uses one version through producer, Bronze, Silver
+                and Gold.
+              </dd>
+<dt>test_replay_uses_no_live_secret</dt>
+<dd>Checks which producer specs mount Alpaca credentials.</dd>
+<dt>test_release_contains_runnable_pinned_templates</dt>
+<dd>Inspects the bundle and verifies template substitution.</dd>
+<dt>test_shared_watcher_is_retained</dt>
+<dd>Ensures a regional VNet blocks watcher deletion.</dd>
+<dt>test_watcher_cleanup_requires_no_input</dt>
+<dd>Verifies unattended deletion in the unused-watcher case.</dd>
+</dl>
+</details>
+<details><summary>tests/test_session.py</summary><p>Exercises capture, replay and configured session intervals using mocked events, clocks and sockets.</p><dl><dt>test_capture_and_paced_playback</dt><dd>Tests capture upload and paced replay.</dd><dt>test_empty_live_session_completes_configured_intervals</dt><dd>Tests idle socket over the configured session.</dd><dt>test_session_job_shapes</dt><dd>Checks job container shapes and credentials.</dd></dl></details>
+<details><summary>tests/test_spark.py</summary><p>Local Spark integration test for Silver validation and deduplication after restart.</p><dl><dt>test_silver_restart_validation_and_deduplication</dt><dd>Reads a file stream and validates duplicate rejection across checkpoint reuse; Parquet is a test sink only.</dd></dl></details>
+<details>
+<summary>workloads/bronze/__init__.py</summary>
+<p>Python package marker for imports from the workload bundle.</p>
+<dl></dl>
+</details>
+<details>
+<summary>workloads/bronze/build.py</summary>
+<p>
+              Retains source offsets, key and unmodified value for auditing and
+              reparsing.
+            </p>
+<dl>
+<dt>kafka_rows</dt>
+<dd>
+                Builds a streaming Kafka projection with earliest initial
+                offsets and a 50,000-offset cap per trigger.
+              </dd>
+<dt>build</dt>
+<dd>Runs the raw stream through the shared Delta drain.</dd>
+</dl>
+</details>
+<details>
+<summary>workloads/common.py</summary>
+<p>
+              Builds the shared Spark environment and bounded streaming sink.
+            </p>
+<dl>
+<dt>session</dt>
+<dd>
+                Configures UTC, corrected parsing, shuffle and snapshot
+                partitions, Delta extensions and Hadoop ABFS account access.
+              </dd>
+<dt>drain</dt>
+<dd>
+                Optionally creates an empty Delta table, appends available
+                stream data using a layer checkpoint, waits, and logs batch
+                progress.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>workloads/gold/__init__.py</summary>
+<p>Python package marker for imports from the workload bundle.</p>
+<dl></dl>
+</details>
+<details><summary>workloads/gold/build.py</summary><p>Native stateful event-time Gold aggregation. Reads Silver with readStream and writes Delta in complete mode using availableNow.</p><dl><dt>time_windows</dt><dd>Groups by symbol and 60-second event-time windows sliding every 15 seconds; calculates OHLC, count, volume, mean and VWAP.</dd><dt>build</dt><dd>Initializes the Delta sink and runs the streaming query with its own checkpoint.</dd><dt>export_streaming</dt><dd>Pins the committed Gold version and exports once per version, recording last-success after upload.</dd></dl></details>
+<details><summary>workloads/gold/export.py</summary><p>CSV serialization and blob upload.</p><dl><dt>write_gold_csv</dt><dd>Formats six price columns to five decimal places, streams rows to a temporary CSV and uploads exports/&lt;SYMBOL&gt;/datamarts/gold-time-windows/source-gold-version=&lt;N&gt;.csv.</dd></dl></details>
+<details>
+<summary>workloads/kafka.yaml</summary>
+<p>
+              Defines the headless service, one combined KRaft broker/controller
+              StatefulSet, readiness probe and persistent volume claim.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>workloads/requirements.txt</summary>
+<p>
+              Installs producer-container packages for REST, WebSocket, Kafka,
+              Azure and .env loading.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>workloads/session/__init__.py</summary>
+<p>
+              Defines the actual producer clock. DURATION is 20 minutes,
+              INTERVAL_SECONDS is 15 and INTERVALS evaluates to 80.
+            </p>
+<dl></dl>
+</details>
+<details><summary>workloads/session/build.py</summary><p>Coordinates three bounded streaming queries in one Spark process.</p><dl><dt>build</dt><dd>Initializes Bronze/Silver sinks, signals ready, drains Bronze then Silver, invokes native Gold after acknowledged producer boundaries.</dd></dl></details>
+<details>
+<summary>workloads/session/producer.py</summary>
+<p>
+              Paces replay or reads the live WebSocket on the shared session
+              clock.
+            </p>
+<dl>
+<dt>wait_until</dt>
+<dd>
+                Waits on a monotonic deadline while checking for Spark exit.
+              </dd>
+<dt>historical</dt>
+<dd>
+                Downloads the chosen gzip and builds a timed reader using the
+                capture start.
+              </dd>
+<dt>timed</dt>
+<dd>
+                Validates symbol and ascending offsets inside the configured
+                interval and yields timed events.
+              </dd>
+<dt>historical.read</dt>
+<dd>
+                Waits until each event’s relative deadline, preserving one
+                lookahead across boundaries.
+              </dd>
+<dt>messages</dt>
+<dd>Decodes WebSocket JSON and rejects error messages.</dd>
+<dt>live</dt>
+<dd>
+                Authenticates, subscribes to the configured ticker and builds a
+                deadline-limited reader.
+              </dd>
+<dt>live.read</dt>
+<dd>
+                Yields trade messages matching the symbol and polls until the
+                interval closes.
+              </dd>
+<dt>run</dt>
+<dd>
+                Waits for Spark readiness, iterates intervals and signals each
+                boundary after Kafka flush.
+              </dd>
+<dt>envelopes</dt>
+<dd>
+                Adds the session ID and interval before serializing each trade.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>workloads/settings.py</summary>
+<p>
+              Reads root config.json or MARKET_CONFIG, validates the ticker
+              format and derives the lowercase topic.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>workloads/silver/__init__.py</summary>
+<p>Python package marker for imports from the workload bundle.</p>
+<dl></dl>
+</details>
+<details>
+<summary>workloads/silver/build.py</summary>
+<p>Declares the nested payload schema and trade identity.</p>
+<dl>
+<dt>clean</dt>
+<dd>
+                Parses JSON, projects trade fields, validates values and removes
+                duplicates on four keys.
+              </dd>
+<dt>build</dt>
+<dd>
+                Reads streaming Bronze commits and appends validated distinct
+                trades to Silver.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>workloads/source/__init__.py</summary>
+<p>Python package marker for imports from the workload bundle.</p>
+<dl></dl>
+</details>
+<details>
+<summary>workloads/source/archive.py</summary>
+<p>Implements the separate maintenance archive convention.</p>
+<dl>
+<dt>checked_name</dt>
+<dd>Accepts only a full lowercase SHA-256 plus .jsonl.gz.</dd>
+<dt>digest</dt>
+<dd>Hashes the stored bytes with SHA-256.</dd>
+<dt>verify</dt>
+<dd>Compares the compressed file hash with its name.</dd>
+<dt>bucket</dt>
+<dd>
+                Opens the exports container using workload account credentials.
+              </dd>
+<dt>upload</dt>
+<dd>
+                Verifies and uploads an immutable named archive, checking an
+                existing blob on collision.
+              </dd>
+<dt>download</dt>
+<dd>
+                Reuses a verified local copy or downloads, verifies and
+                atomically moves a temporary file.
+              </dd>
+<dt>save</dt>
+<dd>
+                Writes deterministic gzip JSONL, rejects empty captures and
+                uploads by digest.
+              </dd>
+<dt>records</dt>
+<dd>Iterates decompressed lines as Kafka values.</dd>
+</dl>
+</details>
+<details>
+<summary>workloads/source/capture.py</summary>
+<p>
+              Implements timestamp-named saved windows for normal historical
+              mode.
+            </p>
+<dl>
+<dt>save</dt>
+<dd>
+                Fetches the preceding configured duration and uploads one
+                compressed window, including a valid empty one.
+              </dd>
+<dt>open_capture</dt>
+<dd>
+                Chooses the requested or latest Azure window and derives its UTC
+                origin from the filename.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>workloads/source/feed.py</summary>
+<p>Retrieves ascending, paginated IEX trade history.</p>
+<dl>
+<dt>instant</dt>
+<dd>
+                Parses an offset-aware ISO timestamp and normalizes it to UTC.
+              </dd>
+<dt>events</dt>
+<dd>
+                Authenticates REST calls, follows page tokens, checks symbol and
+                emits JSON bytes in [start, end).
+              </dd>
+</dl>
+</details>
+<details>
+<summary>workloads/source/publish.py</summary>
+<p>
+              Shared Kafka publisher plus standalone REST ingestion and legacy
+              replay.
+            </p>
+<dl>
+<dt>publish</dt>
+<dd>
+                Enqueues symbol-keyed messages, polls on backpressure and
+                flushes acknowledgements.
+              </dd>
+<dt>delivered</dt>
+<dd>Records asynchronous delivery errors for the publisher.</dd>
+<dt>main</dt>
+<dd>
+                Replays a verified archive or fetches REST intervals with an
+                overlapping cursor persisted in checkpoints.
+              </dd>
+</dl>
+</details>
+<details>
+<summary>workloads/spark_job.py</summary>
+<p>
+              Uses the layer argument to import its build module, invokes
+              build(spark, paths) and stops Spark in finally.
+            </p>
+<dl></dl>
+</details>
+<details><summary>tests/test_gold_streaming.py</summary><p>NativeGold tests overlapping windows, checkpoint restart and late replay with a local file stream and a Parquet test sink. This does not validate the production Azure Delta sink.</p></details><details><summary>GOLD_STREAMING.md</summary><p>Documents the native Gold schema, 60-second windows, 15-second slide, complete mode, separate checkpoint, CSV publication and migration. Run python main.py deploy and python main.py maintenance gold for an existing Silver table.</p></details></div>
+<div id="sparkRefs">
+<details>
+<summary>
+              SparkSession.builder · appName · master · config · getOrCreate
+            </summary>
+<p>
+              Build or reuse the session for a layer. Production supplies
+              local[2] via spark-submit. The local test uses master() and
+              overrides shuffle partitions.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>
+              sparkContext · _jsc · hadoopConfiguration().set · _jvm
+            </summary>
+<p>
+              Bridge from Python to the JVM. common.session sets the ABFS
+              account key; Gold uses Hadoop paths for its marker and the Azure
+              Java client for blob uploads.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>readStream · read · format · load</summary>
+<p>
+              Select continuous source semantics or a finite relation. The
+              archive uses Kafka, Delta and binaryFile. The test uses a
+              directory of text files and reads Parquet results.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>option</summary>
+<p>
+              Configure a source, sink or writer. Kafka subscribes to TOPIC,
+              starts at earliest on first use and caps each batch at 50,000.
+              Delta uses checkpointLocation, versionAsOf or overwriteSchema
+              depending on the operation.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>schema · sparkSession · createDataFrame</summary>
+<p>
+              Read the planned frame’s schema and owning session. An empty
+              DataFrame of the same schema initializes a Delta table even with
+              no trades.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>
+              writeStream · queryName · outputMode · trigger · start
+            </summary>
+<p>
+              Build the streaming writer, name the query, append new rows and
+              execute availableNow against a Delta destination. A new bounded
+              query is started on each drain.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>awaitTermination · recentProgress</summary>
+<p>
+              Wait for the bounded query to finish, then inspect per-batch
+              counters. numInputRows measures input to that stream; Silver can
+              emit fewer distinct rows.
+            </p>
+<dl></dl>
+</details>
+<details><summary>write · mode · save</summary><p>Batch writes initialize empty Delta sinks with ignore. Gold persists through writeStream complete. Parquet is used only by local integration tests.</p></details>
+<details><summary>select · col · alias · cast</summary><p>Project fields, refer to columns, name expressions and convert types. Gold projects window.start/end and casts VWAP to decimal(20,8).</p></details>
+<details>
+<summary>
+              StructType · StructField · StringType · LongType · DecimalType ·
+              ArrayType
+            </summary>
+<p>
+              Define EVENT and its nested TRADE record. Price is a fixed-point
+              decimal; conditions is a list of strings. Missing or malformed
+              values must still pass validation.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>from_json · withColumn · to_timestamp</summary>
+<p>
+              Parse payload against EVENT, add or replace a named column and
+              convert raw UTC execution text to Spark timestamp for time
+              arithmetic.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>filter · isNotNull · rlike · trim · length</summary>
+<p>
+              Combine boolean Column expressions into the Silver validity
+              predicate. Null parsed time/ID, bad UTC format, blank exchange and
+              nonpositive price/size do not pass.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>dropDuplicates</summary>
+<p>
+              Keep one observation per four-field identity. Across streaming
+              batches Spark maintains key state at the Silver checkpoint. On a
+              static frame in interval_bars it deduplicates within the input
+              plan.
+            </p>
+<dl></dl>
+</details>
+<details>
+<summary>get_json_object · join</summary>
+<p>
+              In interval_bars extract run_id and interval from the raw JSON
+              string. A left_semi join keeps Silver rows whose key exists on the
+              right, returning only left-side columns.
+            </p>
+<dl></dl>
+</details>
+<details><summary>regexp_extract · rpad · date_trunc</summary><p>Extract fractional seconds, pad to nine digits, truncate event timestamp to seconds for OHLC ordering; extract the Gold Delta version from log filenames.</p></details>
+<details><summary>functions.window · groupBy · agg</summary><p>Native event-time grouping: 60-second windows, sliding every 15 seconds, grouped by symbol.</p></details>
+<details>
+<summary>count · sum · avg</summary>
+<p>
+              Count all rows with count("*"), total shares and traded
+              value, and compute the equally weighted mean price. A final count
+              filter discards partial frames. DataFrame.count() in the test is a
+              separate action.
+            </p>
+<dl></dl>
+</details>
+<details><summary>min · max · first</summary><p>Compute price extrema per window. DataFrame.first retrieves the latest Gold log version on the driver.</p></details>
+<details><summary>groupBy · agg · struct · min_by · max_by</summary><p>Group by symbol and event-time window; struct defines chronological ordering for min_by and max_by OHLC.</p></details>
+<details><summary>DataFrame.orderBy · date_format</summary><p>Sort committed Gold windows by symbol and start; format window_start and window_end as UTC text for CSV.</p></details>
+<details><summary>columns · toLocalIterator</summary><p>Use schema column order for CSV headers and stream rows to the driver for serialization.</p></details>
+<details>
+<summary>
+              text · withColumnRenamed · collect · setLogLevel · stop
+            </summary>
+<p>
+              The local integration test reads text lines, renames value to
+              payload, collects small expected results and quiets logs. Both
+              test and workload stop the Spark session on exit.
+            </p>
+<dl></dl>
+</details>
+</div>
+</dialog>
+<dialog id="mapDialog">
+<div class="dh">
+<h2 id="zoomTitle">Platform and serving paths</h2>
+<button id="returnToSlide">back</button>
+</div>
+<div id="mapZoom"></div>
+</dialog>
+<dialog id="imagesDialog">
+<div class="dh">
+<h2>Link a slide image</h2>
+<button onclick="this.closest('dialog').close()" type="button">
+            Close
+          </button>
+</div>
+<p id="imageTarget"></p>
+<form id="imgForm">
+<label id="imageSelectLabel">Image on this slide<select id="imageSelect"></select></label>
+<label>Image URL or relative path<input id="linkInput" placeholder="images/market-platform.png"/></label>
+<p>
+            For a local image, keep its folder beside the HTML. Leave the path
+            empty to restore the original slide.
+          </p>
+<label>Image description<input id="altInput" placeholder="Market platform architecture"/></label>
+<div class="actions">
+<button class="primary" type="submit">Apply image</button><button id="saveConfig" type="button">Save images.json</button>
+</div>
+<p id="imgStatus" role="status"></p>
+</form>
+</dialog>
+</main>
+<script defer="" src="vendor/react.js"></script>
+<script defer="" src="vendor/react-dom.js"></script>
+<script defer="" src="js/translations.js"></script>
+<script defer="" src="js/language.js"></script>
+<script defer="" src="js/deck.js"></script>
+<script defer="" src="js/images.js"></script>
+<script defer="" src="js/header.js"></script>
+</body>
+</html>

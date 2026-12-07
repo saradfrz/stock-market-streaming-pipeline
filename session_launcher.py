@@ -1,4 +1,4 @@
-"""Submit one producer and one Spark driver, sharing a session clock and four boundaries."""
+"""Submit producer and Spark containers for continuous live or finite replay sessions."""
 import gzip
 import hashlib
 import json
@@ -138,7 +138,14 @@ def launch(mode, end, capture=None):
         if capture:
             # Tell the producer which exported historical window to replay.
             producer["env"].append({"name": "CAPTURE_NAME", "value": capture})
+        if mode == "live":
+            job["spec"].pop("activeDeadlineSeconds", None)
     # Submit the job and observe the producer, Spark, and broker until completion.
     created = json.loads(cluster.kube("create", "-f", "-", "-o", "json", data=json.dumps(job)))
     print(f"Started {mode}, job {JOB}", flush=True)
-    monitor.observe(JOB, created["metadata"]["uid"], saving)
+    try:
+        monitor.observe(JOB, created["metadata"]["uid"], saving)
+    except KeyboardInterrupt:
+        print("Stopping the active session...", flush=True)
+        cluster.kube("delete", "job", JOB, "--ignore-not-found=true", "--wait=true")
+        print("Session stopped.", flush=True)

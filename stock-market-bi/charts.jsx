@@ -1,17 +1,15 @@
 import React, {useLayoutEffect,useRef,useState} from 'react';
 
 const metrics = {
-  ohlc:['Price action','OHLC · 60-second sliding windows','USD','#315cb6'],
-  trade_count:['Trade count','Trades per 60-second window','Trades','#4668bb'],
+  ohlc:['Price action','Gold OHLC · checks for updates every second','USD','#315cb6'],
   volume:['Volume','Shares per 60-second window','Shares','#387d81'],
-  mean_price:['Mean price','60-second event-time windows · 15-second slide','USD','#6863a9'],
   vwap:['VWAP','60-second event-time windows · 15-second slide','USD','#257678']
 };
 const step = 76, top = 18, bottom = 158, height = 186;
 const format = n => Number(n).toLocaleString('en-US',{maximumFractionDigits:5});
 export function Chart({metric,rows}) {
   const [title,subtitle,unit,color] = metrics[metric];
-  const candle = metric==='ohlc', counts = ['trade_count','volume'].includes(metric);
+  const candle = metric==='ohlc', counts = metric==='volume';
   const viewport = useRef(null), follow = useRef(true);
   const [selected,setSelected] = useState(null);
   const active = rows.find(r=>r.window_end===selected) || rows.at(-1);

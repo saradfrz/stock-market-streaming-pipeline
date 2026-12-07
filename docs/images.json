@@ -1,0 +1,54 @@
+{
+  "cover": {
+    "src": "assets/cover.jpg",
+    "alt": ""
+  },
+  "architecture_summary": {
+    "src": "assets/PT/architecture-overview.png",
+    "src_en": "assets/EN/architecture-overview-en.png",
+    "alt": "Arquitetura simplificada com janelas de 60 s e avanço de 15 s",
+    "alt_en": "Simplified architecture with 60 s windows and 15 s slide"
+  },
+  "architecture": {
+    "src": "assets/PT/architecture-detailed.png",
+    "src_en": "assets/EN/architecture-detailed-en.png",
+    "alt": "Fluxo de dados de trade com Gold Structured Streaming e exportação CSV versionada",
+    "alt_en": "Trade data flow with native Structured Streaming Gold and versioned CSV export"
+  },
+  "medallion_model": {
+    "src": "assets/PT/medallion-model.png",
+    "src_en": "assets/EN/medallion-model-en.png",
+    "alt": "Modelo lógico Bronze, Silver e Gold temporal com granularidade, campos e chaves",
+    "alt_en": "Logical Bronze, Silver and event-time Gold model with grain, columns and keys"
+  },
+  "kubernetes_structure": {
+    "src": "assets/PT/pods-conteineres.png",
+    "src_en": "assets/EN/pods-conteineres-en.png",
+    "alt": "Cluster AKS com um nó de trabalho, um pod Kafka permanente e um pod temporário com os contêineres Producer e Spark e volume compartilhado emptyDir.",
+    "alt_en": "AKS cluster with one worker node, a persistent Kafka pod, and a temporary pod with Producer and Spark containers sharing an emptyDir volume."
+  },
+  "azure_kubernetes_integration": {
+    "src": "assets/PT/arquitetura_azure.png",
+    "src_en": "assets/EN/arquitetura_azure-en.png",
+    "alt": "AKS, Resource Groups e ADLS Gen2, incluindo gold_streaming e exportações gold-time-windows",
+    "alt_en": "AKS, Resource Groups and ADLS Gen2 including gold_streaming and gold-time-windows exports"
+  },
+  "live_orchestration": {
+    "src": "assets/PT/fluxo-modo-live-AKS.png",
+    "src_en": "assets/EN/fluxo-modo-live-AKS-en.png",
+    "alt": "Fluxo de orquestração, execução e monitoramento do pipeline no modo live",
+    "alt_en": "Pipeline orchestration, execution, and monitoring flow in live mode."
+  },
+  "kafka_flow": {
+    "src": "assets/PT/kafka-flow.png",
+    "src_en": "assets/EN/kafka-flow-en.png",
+    "alt": "Fluxo Kafka: configuração em kafka.yaml, settings.py e cluster.py; aquisição pela Alpaca ou Azure Storage, producer.py, publish.py, Apache Kafka, monitor.py, bronze/build.py e Delta Lake Bronze.",
+    "alt_en": "Kafka flow: configuration in kafka.yaml, settings.py, and cluster.py; acquisition from Alpaca or Azure Storage; producer.py, publish.py, Apache Kafka, monitor.py, bronze/build.py, and Delta Lake Bronze."
+  },
+  "spark_flow": {
+    "src": "assets/PT/spark-flow.png",
+    "src_en": "assets/EN/spark-flow-en.png",
+    "alt": "Fluxo Spark Structured Streaming nas três camadas e exportação CSV após Gold",
+    "alt_en": "Spark Structured Streaming flow across all three layers and CSV export after Gold"
+  }
+}

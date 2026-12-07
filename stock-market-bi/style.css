@@ -32,7 +32,7 @@ main {
 
 header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: clamp(18px, 4vw, 60px);
     padding: 30px clamp(20px, 3vw, 50px);
@@ -83,37 +83,10 @@ h1 {
     .quote { grid-column: 1 / -1; grid-row: 2; }
 }
 
-.clock {
-    flex: none;
-    border-left: 1px solid #4c6078;
-    padding-left: 30px;
-    display: grid;
-    gap: 6px
-}
-
-.clock small,
 .sub {
     font-size: 10px;
     font-weight: 700;
     letter-spacing: .13em
-}
-
-.clock small {
-    color: #b4cbea
-}
-
-.clock time {
-    font: 500 clamp(20px, 2.4vw, 34px)/1.2 ui-monospace, Consolas, monospace
-}
-
-.clock em {
-    font-style: normal;
-    color: #a9c8ff
-}
-
-.clock span {
-    color: #bdcada;
-    font-size: 12px
 }
 
 .status {
@@ -330,18 +303,6 @@ tbody tr:nth-child(even) {
         align-items: flex-start;
         grid-template-columns: 1fr;
         gap: 16px
-    }
-
-    .clock {
-        border: 0;
-        padding: 0;
-        grid-template-columns: max-content max-content;
-        align-items: center;
-        gap: 4px 10px
-    }
-
-    .clock span {
-        display: none
     }
 
     .cardhead {

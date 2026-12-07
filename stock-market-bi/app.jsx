@@ -11,14 +11,14 @@ function useSnapshot() {
     const abort = new AbortController();
     let timer;
     async function poll() {
-      let delay = 60000;
+      let delay = 1000;
       try {
         const response = await fetch('/api/snapshot?progress=1', {signal: abort.signal, cache:'no-store'});
         const body = await response.json();
         if (response.status === 202) {
           setError('');
           setProgress(body.stage + ' · ' + body.elapsedSeconds + 's');
-          delay = 2000;
+          delay = 1000;
         } else {
           if (!response.ok) throw Error(body.error || 'Refresh failed');
           setData(body); setError(''); setProgress('');
@@ -46,24 +46,13 @@ function Records({title,cols,rows,empty}) {
 
 const empty = [];
 const symbol = document.querySelector('meta[name="market-symbol"]').content;
-function Clock() {
-  const [now,setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30);
-    return () => clearInterval(timer);
-  }, []);
-  const stamp = now.toISOString();
-  return <div className="clock"><small>UTC CLOCK</small><time dateTime={stamp}>{stamp.slice(11,19)}<em>:{stamp.slice(20,22)}</em></time><span>{now.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'})}</span></div>;
-}
-
 function Dashboard({data}) {
   const windows = [...(data?.gold || empty)].reverse();
   return <>
     <Chart metric="ohlc" rows={windows}/>
-    <div className="pair"><Chart metric="trade_count" rows={windows}/><Chart metric="volume" rows={windows}/>
-    <Chart metric="mean_price" rows={windows}/><Chart metric="vwap" rows={windows}/></div>
+    <div className="pair"><Chart metric="volume" rows={windows}/><Chart metric="vwap" rows={windows}/></div>
     <Records title="Silver trades" cols={silver} rows={data?.silver || empty} empty="Waiting for committed Silver trades."/>
-    <Records title="Gold · native Structured Streaming (60s / 15s slide)" cols={gold} rows={data?.gold || empty} empty={data?.goldWarning || 'Waiting for committed event-time windows.'}/>
+    <Records title="Gold · continuous Structured Streaming (60s event-time windows)" cols={gold} rows={data?.gold || empty} empty={data?.goldWarning || 'Waiting for committed event-time windows.'}/>
   </>;
 }
 
@@ -77,7 +66,7 @@ function App() {
       <div className="instrument">
         <p className="masthead">Market Pulse</p>
         <h1>{symbol}</h1>
-        <p className="header-note">Overlapping 60-second event-time windows · 15-second slide. Values can change as late trades arrive.</p>
+        <p className="header-note">Continuous stream · checks for Gold updates every second. Event-time windows span 60 seconds.</p>
       </div>
       <div className="quote">
         <p className="metric-label">Latest window VWAP</p>
@@ -86,10 +75,9 @@ function App() {
           ? 'Window ending ' + latest.window_end.slice(0, 19).replace('T', ' ') + ' UTC'
           : data?.goldWarning ? 'Gold data unavailable.' : 'Waiting for a trading window.'}</p>
       </div>
-      <Clock/>
     </header>
     <div className="status"><span><b className={error?'warn':''}/> {error?'Refresh failed':progress || (data?'Connected to Delta':'Connecting to Delta…')}</span>
-      <span>Refresh every 60s{data && ' · Last read '+data.checked.slice(11,19)+' UTC'}</span></div>
+      <span>Refresh every second</span></div>
     {data?.goldWarning && <p role="alert">{data.goldWarning}</p>}
     {error && <p role="alert">{error} {data?'Showing the last successful read.':''}</p>}
     <Dashboard data={data}/>

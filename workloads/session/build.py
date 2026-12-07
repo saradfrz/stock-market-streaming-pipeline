@@ -1,19 +1,41 @@
-"""Drain bounded streaming queries in the shared Spark driver."""
+"""Run continuous live streams or drain a finite historical replay."""
+import os
 import time
-from session import INTERVALS
 from pathlib import Path
-from bronze.build import kafka_rows
-from common import drain
-from silver.build import clean
-from gold.build import build as refresh_gold
+from common import drain, start_stream
 
 STATUS = Path("/session-status")
 
 
-def build(spark, paths):
-    """Drain session Bronze and Silver tables and process interval boundaries."""
+def run_continuous(spark, paths, kafka_rows, clean, time_windows):
+    """Keep the live Bronze, Silver, and Gold queries active concurrently."""
     rows = kafka_rows(spark)
-    # Initialize both sinks even during a quiet live session.
+    start_stream(rows, paths, "bronze")
+    raw = spark.readStream.format("delta").load(paths["data"] + "/bronze")
+    silver = clean(raw)
+    start_stream(silver, paths, "silver")
+    clean_silver = spark.readStream.format("delta").load(paths["data"] + "/silver")
+    gold = time_windows(clean_silver)
+    start_stream(gold, paths, "gold_streaming", output_mode="complete")
+    (STATUS / "ready").touch()
+    spark.streams.awaitAnyTermination()
+    raise RuntimeError("A continuous streaming query stopped unexpectedly")
+
+
+def build(spark, paths):
+    """Run the selected session mode through Bronze, Silver, and Gold."""
+    if os.environ.get("SESSION_MODE") == "live":
+        from bronze.build import kafka_rows
+        from silver.build import clean
+        from gold.build import time_windows
+        return run_continuous(spark, paths, kafka_rows, clean, time_windows)
+
+    from session import INTERVALS
+    from bronze.build import kafka_rows
+    from silver.build import clean
+    from gold.build import build as refresh_gold
+    rows = kafka_rows(spark)
+    # Initialize both sinks even during a quiet historical session.
     spark.createDataFrame([], rows.schema).write.format("delta").mode("ignore").save(paths["data"] + "/bronze")
     raw = spark.readStream.format("delta").load(paths["data"] + "/bronze")
     silver = clean(raw)

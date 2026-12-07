@@ -23,7 +23,7 @@ def parse():
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("create", "create-storage", "plan", "deploy", "ready"):
         commands.add_parser(name)
-    commands.add_parser("live", help="Run a configured-duration real-time IEX session")
+    commands.add_parser("live", help="Stream real-time IEX trades until stopped with Ctrl+C")
     commands.add_parser("download-history", help="Save the preceding configured duration to Azure")
     historical = commands.add_parser("historical", help="Replay a saved Azure window through Kafka")
     historical.add_argument("--capture", help="Local timestamped window path or Azure filename (default: latest local window for the symbol, otherwise latest in Azure)")

@@ -1,4 +1,4 @@
-"""Follow the broker and current job until Kubernetes reports completion."""
+"""Follow the broker and current workload until Kubernetes reports completion."""
 import json
 import os
 import signal

@@ -83,38 +83,46 @@ def live():
             raise RuntimeError(f"Alpaca did not acknowledge the {SYMBOL} subscription")
         print(f"Subscribed to live {SYMBOL} trades on IEX", flush=True)
         pending = first
-        def read(end, clock):
-            """Yield live trade events until the requested session boundary."""
+        def read():
+            """Yield live trade events until Spark terminates the session."""
             nonlocal pending
             while True:
                 for event in pending:
                     if event["T"] == "t" and event["S"] == SYMBOL:
                         yield {"symbol": SYMBOL, "trade": event}
                 pending = []
-                remaining = clock + end - time.monotonic()
-                if remaining <= 0:
-                    return
                 if (STATUS / "spark-exit").exists():
                     raise RuntimeError("Spark terminated")
                 try:
-                    pending = messages(ws.recv(timeout=min(remaining, 1)))
+                    pending = messages(ws.recv(timeout=1))
                 except TimeoutError:
                     continue
         yield read
 
 
 def run():
-    """Publish session intervals to Kafka and mark each boundary as complete."""
+    """Publish live trades continuously or pace a finite historical replay."""
     while not (STATUS / "ready").exists():
         wait_until(time.monotonic() + 0.5)
-    source = historical if os.environ["SESSION_MODE"] == "historical" else live
-    with source() as read:
+
+    run_id = os.environ["SESSION_ID"]
+    if os.environ["SESSION_MODE"] == "live":
+        with live() as read:
+            def envelopes():
+                """Attach the session identifier to each live trade."""
+                for event in read():
+                    event["run_id"] = run_id
+                    yield json.dumps(event, separators=(",", ":")).encode()
+            publish(envelopes())
+        return
+
+    with historical() as read:
         clock = time.monotonic()
         for index in range(1, INTERVALS + 1):
             def envelopes():
-                """Attach the active session run and interval to each event."""
+                """Attach interval metadata to each replayed trade."""
                 for event in read(index * INTERVAL_SECONDS, clock):
-                    event.update(run_id=os.environ["SESSION_ID"], interval=index)
+                    event.update(run_id=run_id, interval=index)
                     yield json.dumps(event, separators=(",", ":")).encode()
             publish(envelopes())
             (STATUS / f"interval-{index}").touch()

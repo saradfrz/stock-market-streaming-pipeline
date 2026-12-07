@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 import main
 from settings import SYMBOL
@@ -13,6 +13,7 @@ from source import capture
 from session import producer, DURATION, INTERVALS, INTERVAL_SECONDS
 from session_launcher import launch
 from source.feed import instant
+from session import build as session_build
 
 ORIGIN = instant("2026-12-02T15:00:00Z")
 
@@ -59,29 +60,48 @@ class SessionChecks(unittest.TestCase):
         self.assertTrue(all(e["interval"] == n and e["run_id"] == "test"
                             for n, batch in enumerate(intervals, 1) for e in batch))
 
-    def test_empty_live_session_completes_configured_intervals(self):
-        from unittest.mock import MagicMock
-        clock = [0.0]
-        control = iter([[{"T":"success","msg":"connected"}], [{"T":"success","msg":"authenticated"}],
-                        [{"T":"subscription","trades":[SYMBOL]}]])
-        def recv(timeout):
-            message = next(control, None)
-            if message is not None:
-                return json.dumps(message)
-            clock[0] += timeout
-            raise TimeoutError()
-        socket = MagicMock()
-        socket.__enter__.return_value.recv.side_effect = recv
-        batches = []
+    def test_live_session_publishes_one_unbounded_stream_without_intervals(self):
+        events = iter([{"symbol": SYMBOL, "trade": {"i": 1}}, {"symbol": SYMBOL, "trade": {"i": 2}}])
+        published = []
+        live = MagicMock()
+        live.__enter__ = Mock(return_value=lambda: events)
+        live.__exit__ = Mock(return_value=False)
         with tempfile.TemporaryDirectory() as tmp, patch.object(producer, "STATUS", Path(tmp)), \
-                patch("websockets.sync.client.connect", return_value=socket), \
-                patch.dict(os.environ, SESSION_MODE="live", SESSION_ID="test", ALPACA_API_KEY="key", ALPACA_API_SECRET="secret"), \
-                patch.object(producer, "publish", side_effect=lambda items: batches.append(list(items))), \
-                patch.object(producer.time, "monotonic", side_effect=lambda: clock[0]):
+                patch.object(producer, "live", return_value=live), \
+                patch.dict(os.environ, SESSION_MODE="live", SESSION_ID="test"), \
+                patch.object(producer, "publish",
+                             side_effect=lambda items: published.extend(json.loads(item) for item in items)) as send:
             (Path(tmp) / "ready").touch()
             producer.run()
-        self.assertEqual(batches, [[] for _ in range(INTERVALS)])
-        self.assertEqual(clock[0], DURATION.total_seconds())
+        send.assert_called_once()
+        self.assertEqual([item["trade"]["i"] for item in published], [1, 2])
+        self.assertTrue(all(item["run_id"] == "test" for item in published))
+        self.assertFalse(any(Path(tmp).glob("interval-*")))
+
+    def test_live_spark_starts_bronze_silver_and_gold_continuously(self):
+        bronze_source, silver_source = Mock(), Mock()
+        spark = Mock()
+        spark.readStream.format.return_value.load.side_effect = [bronze_source, silver_source]
+        spark.streams.awaitAnyTermination.side_effect = RuntimeError("test stream stopped")
+        paths = {"data": "data-root", "checkpoints": "checkpoint-root"}
+        rows, raw_silver, gold = Mock(), Mock(), Mock()
+        clean, time_windows = Mock(return_value=raw_silver), Mock(return_value=gold)
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(session_build, "STATUS", Path(tmp)), \
+                patch.object(session_build, "start_stream") as start_stream, \
+                patch.object(session_build, "drain") as drain:
+            with self.assertRaisesRegex(RuntimeError, "test stream stopped"):
+                session_build.run_continuous(
+                    spark, paths, Mock(return_value=rows), clean, time_windows)
+            self.assertTrue((Path(tmp) / "ready").exists())
+
+        self.assertEqual(start_stream.call_args_list, [
+            call(rows, paths, "bronze"),
+            call(raw_silver, paths, "silver"),
+            call(gold, paths, "gold_streaming", output_mode="complete"),
+        ])
+        drain.assert_not_called()
+        spark.streams.awaitAnyTermination.assert_called_once_with()
 
     def test_session_job_shapes(self):
         from scripts import cluster, monitor
@@ -92,4 +112,15 @@ class SessionChecks(unittest.TestCase):
                 pod = obj["spec"]["template"]["spec"]
                 self.assertEqual("alpaca-env" in str(pod), mode != "historical")
                 self.assertEqual(len(pod["containers"]), 1 if mode == "download-history" else 2)
+                self.assertEqual("activeDeadlineSeconds" in obj["spec"], mode != "live")
                 observe.assert_called_once_with("market-session", "abc", mode == "download-history")
+
+    def test_ctrl_c_deletes_the_continuous_live_job(self):
+        from scripts import cluster, monitor
+        with patch.object(cluster, "kube", return_value='{"metadata":{"uid":"abc"}}') as kube, \
+                patch.object(cluster, "alpaca_credentials"), \
+                patch.object(monitor, "observe", side_effect=KeyboardInterrupt), \
+                patch("session_launcher.clear_finished"):
+            launch("live", ORIGIN)
+        self.assertEqual(kube.call_args.args[:3], ("delete", "job", "market-session"))
+        self.assertIn("--wait=true", kube.call_args.args)

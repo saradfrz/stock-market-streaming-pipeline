@@ -12,8 +12,8 @@ function report(name) {
   console.log('[snapshot]', new Date(started).toISOString(), name);
 }
 function refresh() {
-  if (cached && Date.now() - cachedAt < 55000) return cached;
-  if (failure && Date.now() - failedAt < 55000) throw failure;
+  if (cached && Date.now() - cachedAt < 1000) return cached;
+  if (failure && Date.now() - failedAt < 1000) throw failure;
   pending ??= snapshot(report).then(data => {
     failure = null;
     console.log('[snapshot] Ready');
