@@ -85,8 +85,31 @@ def observe(job, uid, saving):
                             pass
                 if saving and pod_name and "producer" in ready:
                     print(cluster.kube("logs", pod_name, "-c", "producer", "--tail=3"), flush=True)
+
+
                 if done["type"] == "Failed":
-                    raise RuntimeError(f'{job} failed: {done.get("message", done.get("reason", ""))}')
+                    containers = ["producer"] if saving else ["producer", "spark"]
+
+                    if pod_name:
+                        for container in containers:
+                            print(f"\n--- {container.upper()} LOGS ---", flush=True)
+
+                            try:
+                                print(
+                                    cluster.kube(
+                                        "logs", pod_name,
+                                        "-c", container,
+                                        "--tail=150"
+                                    ),
+                                    flush=True
+                                )
+                            except subprocess.CalledProcessError:
+                                print(f"Unable to retrieve {container} logs.")
+
+                    raise RuntimeError(
+                        f'{job} failed: {done.get("reason", "")} - '
+                        f'{done.get("message", "")}'
+                    )
                 print(f"{job} completed", flush=True)
                 return
             time.sleep(2)
