@@ -6,10 +6,12 @@ GROUP = "NetworkWatcherRG"
 
 
 def exists():
+    """Report whether the Azure Network Watcher resource group exists."""
     return az("group", "exists", "-n", GROUP).lower() == "true"
 
 
 def cleanup(region):
+    """Remove the Network Watcher group only when no shared resources remain."""
     if exists():
         resources = json.loads(call("az", "resource", "list", "-g", GROUP, "-o", "json"))
         vnets = json.loads(call("az", "network", "vnet", "list", "-o", "json"))

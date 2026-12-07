@@ -13,6 +13,7 @@ FILENAME = "%Y%m%dT%H%M%S%fZ.jsonl.gz"
 
 
 def save(end):
+    """Download and store a complete twelve-minute IEX trade window."""
     start = end - DURATION
     name = start.strftime(FILENAME)
     count = 0
@@ -31,6 +32,7 @@ def save(end):
 
 
 def open_capture(name):
+    """Open a saved Azure window and return its blob and start timestamp."""
     container = archive.bucket()
     if not name:
         name = max((b.name[len(PREFIX):] for b in container.list_blobs(name_starts_with=PREFIX)

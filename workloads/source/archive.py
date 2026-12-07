@@ -12,29 +12,34 @@ NAME = re.compile(r"[a-f0-9]{64}\.jsonl\.gz")
 
 
 def checked_name(name):
+    """Validate and return an archive filename."""
     if not NAME.fullmatch(name):
         raise ValueError("Use the full <sha256>.jsonl.gz filename.")
     return name
 
 
 def digest(path):
+    """Compute the SHA-256 digest of an archive file."""
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def verify(path, name):
+    """Validate an archive filename and ensure it matches the file digest."""
     checked_name(name)
     if digest(path) != name[:64]:
         raise ValueError(f"SHA-256 mismatch for {name}")
 
 
 def bucket():
+    """Create an Azure exports container client."""
     from azure.storage.blob import ContainerClient
     return ContainerClient("https://" + os.environ["LAKE_ACCOUNT"] + ".blob.core.windows.net",
                            "exports", credential=os.environ["LAKE_KEY"])
 
 
 def upload(path, name):
+    """Upload a verified archive, tolerating an identical existing blob."""
     from azure.core.exceptions import ResourceExistsError
     verify(path, name)
     blob = bucket().get_blob_client(PREFIX + name)
@@ -48,6 +53,7 @@ def upload(path, name):
 
 
 def download(name, folder):
+    """Download and verify an archive in a local folder."""
     checked_name(name)
     target = folder / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -67,6 +73,7 @@ def download(name, folder):
 
 
 def save(events, folder):
+    """Compress and upload one captured event stream."""
     path = folder / "capture.gz"
     count = 0
     with path.open("wb") as out, gzip.GzipFile(filename="", fileobj=out, mode="wb", mtime=0) as gz:
@@ -82,6 +89,7 @@ def save(events, folder):
 
 
 def records(path):
+    """Yield archive lines without line-ending characters."""
     with gzip.open(path, "rb") as stream:
         for line in stream:
             yield line.rstrip(b"\r\n")

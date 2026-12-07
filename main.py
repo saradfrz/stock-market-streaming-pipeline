@@ -18,6 +18,7 @@ LAYERS = ("bronze", "silver", "gold")
 
 
 def parse():
+    """Parse command-line arguments and normalize maintenance subcommands."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("create", "create-storage", "plan", "deploy", "ready"):
@@ -47,6 +48,7 @@ def parse():
 
 
 def infra(action):
+    """Run a Terraform infrastructure action through the PowerShell script."""
     ps = shutil.which("pwsh") or shutil.which("powershell")
     if not ps:
         raise RuntimeError("Install PowerShell for Terraform lifecycle operations.")
@@ -55,6 +57,7 @@ def infra(action):
 
 
 def history(args):
+    """Execute archive capture, download, or upload operations."""
     os.environ.update(cluster.lake())
     if args.action == "capture":
         os.environ["ALPACA_ENV_FILE"] = str(ROOT / ".env")
@@ -76,6 +79,7 @@ def history(args):
 
 
 def execute(args):
+    """Dispatch a parsed operator command to its infrastructure or workload action."""
     action = args.action
     end = datetime.now(timezone.utc)
     if action == "watch":
@@ -128,6 +132,7 @@ def execute(args):
 
 
 def main():
+    """Parse operator arguments and execute the requested action."""
     execute(parse())
 
 

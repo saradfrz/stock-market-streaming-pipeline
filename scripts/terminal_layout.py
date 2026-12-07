@@ -4,6 +4,7 @@ from ctypes import wintypes
 
 
 def tiles(area, count):
+    """Divide a monitor work area into an even grid of console tiles."""
     left, top, right, bottom = area
     columns = min(count, 2 if right - left >= bottom - top else 1)
     rows = (count + columns - 1) // columns
@@ -20,6 +21,7 @@ def tiles(area, count):
 
 
 def work_area():
+    """Return the foreground monitor's work-area bounds on Windows."""
     class MonitorInfo(ctypes.Structure):
         _fields_ = [('size', wintypes.DWORD), ('screen', wintypes.RECT),
                     ('work', wintypes.RECT), ('flags', wintypes.DWORD)]
@@ -39,6 +41,7 @@ def work_area():
 
 
 def place_console(title, x, y, width, height):
+    """Name and position the current console window in the requested tile."""
     user = ctypes.windll.user32
     kernel = ctypes.windll.kernel32
     user.SetProcessDPIAware()

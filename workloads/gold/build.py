@@ -9,6 +9,7 @@ from settings import SYMBOL
 
 
 def windows(trades):
+    """Add ten-trade rolling windows and export-ready statistics."""
     nanos = F.rpad(F.regexp_extract("event_time_raw", r"\.(\d+)", 1), 9, "0")
     order = Window.partitionBy("symbol").orderBy(F.date_trunc("second", "event_time"), nanos,
                                                  "trade_id", "exchange", "event_time_raw")
@@ -30,6 +31,7 @@ def windows(trades):
                     "trade_count", "mean_10", "vwap", "window_keys", "open", "high", "low", "close"))
 
 def write_gold_csv(spark, frame, version):
+    """Write an export CSV for a frozen Silver data version."""
     filename = f"source-silver-version={int(version)}.csv"
     blob_name = f"{SYMBOL}/datamarts/gold-rolling-10/{filename}"
 
@@ -66,6 +68,7 @@ def write_gold_csv(spark, frame, version):
     print(f"[CSV] exports/{blob_name}", flush=True)
 
 def build(spark, paths):
+    """Build and export the Gold rolling-ten-trade data mart."""
     silver = paths["data"] + "/silver"
     # Freeze one Silver version so late arrivals land in the next refresh.
     log = spark.read.format("binaryFile").load(silver + "/_delta_log/*.json")

@@ -7,6 +7,7 @@ URL = f"https://data.alpaca.markets/v2/stocks/{SYMBOL}/trades"
 
 
 def instant(value):
+    """Parse an ISO timestamp and normalize it to UTC."""
     at = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if at.tzinfo is None:
         raise ValueError("Supply an ISO timestamp with a UTC offset.")
@@ -14,6 +15,7 @@ def instant(value):
 
 
 def events(start, end):
+    """Yield IEX trade observations from Alpaca for the requested interval."""
     import requests
     from dotenv import load_dotenv
     load_dotenv(os.environ.get("ALPACA_ENV_FILE", "/run/alpaca/.env"), encoding="utf-8-sig")

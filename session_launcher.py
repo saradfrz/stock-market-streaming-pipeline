@@ -13,6 +13,7 @@ JOB = "market-session"
 
 
 def with_status(command, name):
+    """Wrap a container command so it records its exit status to a shared volume."""
     script = ('status=0; "$@" || status=$?; '
               f'echo "$status" > /session-status/{name}.tmp; '
               f'mv /session-status/{name}.tmp /session-status/{name}-exit; exit "$status"')
@@ -20,6 +21,7 @@ def with_status(command, name):
 
 
 def clear_finished():
+    """Remove a completed session job or fail if an active one is present."""
     existing = cluster.kube("get", "job", JOB, "--ignore-not-found", "-o", "json")
     if not existing:
         return
@@ -39,6 +41,7 @@ def clear_finished():
 
 
 def prepare_capture(requested):
+    """Resolve and upload a capture window for a historical session."""
     from source.capture import FILENAME, PREFIX
     from session import DURATION
     from source.feed import instant
@@ -97,6 +100,7 @@ def prepare_capture(requested):
 
 
 def launch(mode, end, capture=None):
+    """Create the Kubernetes job resources for a market session mode."""
     clear_finished()
     version = cluster.kube("get", "cm", cluster.RELEASE, "-o", "jsonpath={.data.bundle}")
     if mode == "historical":

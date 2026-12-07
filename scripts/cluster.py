@@ -24,21 +24,25 @@ PACKAGES = ",".join(("org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3",
 
 
 def call(tool, *args, data=None):
+    """Run a command-line tool and return its stripped standard output."""
     proc = subprocess.run([shutil.which(tool) or tool, *args], input=data, text=True,
                           stdout=subprocess.PIPE, check=True)
     return proc.stdout.strip()
 
 
 def az(*args):
+    """Run Azure CLI with TSV output and return the result."""
     return call("az", *args, "--only-show-errors", "-o", "tsv")
 
 
 def kube(*args, data=None):
+    """Run kubectl in the market-streaming namespace."""
     return call("kubectl", "-n", NS, *args, data=data)
 
 
 @contextmanager
 def connected():
+    """Temporarily configure kubectl credentials for the AKS cluster."""
     old = os.environ.get("KUBECONFIG")
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["KUBECONFIG"] = str(Path(tmp) / "config")
@@ -53,10 +57,12 @@ def connected():
 
 
 def apply(obj):
+    """Server-side apply a Kubernetes object."""
     kube("apply", "--server-side", "--field-manager=market-streaming", "-f", "-", data=json.dumps(obj))
 
 
 def alpaca_credentials():
+    """Create or verify the Kubernetes Alpaca credentials secret."""
     env = ROOT / ".env"
     if env.is_file():
         apply(json.loads(kube("create", "secret", "generic", "alpaca-env",
@@ -66,6 +72,7 @@ def alpaca_credentials():
 
 
 def lake():
+    """Look up the project storage account and access key."""
     account = az("storage", "account", "list", "-g", GROUP, "--query",
                  "[?tags.project=='stock-market-streaming-pipeline'].name")
     if not account or len(account.splitlines()) != 1:
@@ -75,6 +82,7 @@ def lake():
 
 
 def bundle():
+    """Package the workloads and deploy the active release ConfigMaps."""
     work = ROOT / "workloads"
     kube("apply", "-f", str(work / "kafka.yaml"))
     kube("rollout", "status", "statefulset/kafka", "--timeout=8m")
@@ -102,6 +110,7 @@ def bundle():
 
 
 def bootstrap():
+    """Create the namespace and lake credentials before deploying workloads."""
     apply({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": NS}})
     apply({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "lake-access"},
            "data": {k: base64.b64encode(v.encode()).decode() for k, v in lake().items()}})
@@ -110,6 +119,7 @@ def bootstrap():
 
 
 def ready():
+    """Report whether Azure infrastructure and streaming services are ready."""
     if az("group", "exists", "-n", GROUP).lower() == "false":
         return False
     status = az("aks", "list", "-g", GROUP, "--query",
@@ -129,6 +139,7 @@ def ready():
 
 
 def job_spec(layer, args, version, module="source.publish", needs_api=False):
+    """Build a Kubernetes Job specification for a producer or Spark layer."""
     producer = layer == "producer"
     live = producer and (needs_api or args[:1] == ["live"])
     volumes = [{"name": "code", "configMap": {"name": version}}]
@@ -160,6 +171,7 @@ def job_spec(layer, args, version, module="source.publish", needs_api=False):
 
 
 def run_job(layer, args, version):
+    """Create a workload job and wait for its terminal state."""
     encoded = kube("get", "cm", version, "-o", "jsonpath={.binaryData.jobs\\.json}")
     kind = args[0] if layer == "producer" else layer
     obj = json.loads(base64.b64decode(encoded))[kind]

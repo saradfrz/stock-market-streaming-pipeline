@@ -7,6 +7,7 @@ from source import archive, feed
 
 
 def publish(events):
+    """Publish event bytes to Kafka and wait for acknowledged delivery."""
     from confluent_kafka import Producer
     producer = Producer({"bootstrap.servers": "kafka:9092", "enable.idempotence": True,
                          "delivery.timeout.ms": 45000})
@@ -14,6 +15,7 @@ def publish(events):
     count = 0
 
     def delivered(error, message):
+        """Record asynchronous Kafka delivery errors."""
         if error:
             errors.append(str(error))
 
@@ -34,6 +36,7 @@ def publish(events):
 
 
 def main(mode, value):
+    """Replay an archive or stream bounded live intervals to Kafka."""
     if mode == "replay":
         with tempfile.TemporaryDirectory() as tmp:
             publish(archive.records(archive.download(value, Path(tmp))))

@@ -8,6 +8,7 @@ from pyspark.sql import functions as F
 
 
 def bars(trades):
+    """Aggregate Silver trades into minute-level OHLC, volume, and VWAP bars."""
     nanos = F.rpad(F.regexp_extract("event_time_raw", r"\.(\d+)", 1), 9, "0")
     order = F.struct(F.date_trunc("second", "event_time"), nanos, "trade_id", "exchange", "event_time_raw")
     return trades.groupBy("symbol", F.date_trunc("minute", "event_time").alias("minute_utc")).agg(
@@ -18,6 +19,7 @@ def bars(trades):
 
 
 def export_daily(frame):
+    """Write one daily one-minute CSV to the exports container."""
     azure = frame.sparkSession._jvm.com.microsoft.azure.storage
     account = azure.CloudStorageAccount.parse(
         "DefaultEndpointsProtocol=https;AccountName=" + os.environ["LAKE_ACCOUNT"]

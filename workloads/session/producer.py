@@ -16,6 +16,7 @@ STATUS = Path("/session-status")
 
 
 def wait_until(deadline):
+    """Wait until a monotonic deadline or until Spark reports termination."""
     while time.monotonic() < deadline:
         if (STATUS / "spark-exit").exists():
             raise RuntimeError("Spark terminated")
@@ -24,6 +25,7 @@ def wait_until(deadline):
 
 @contextmanager
 def historical():
+    """Yield a paced reader for records in an Azure historical capture."""
     from source.capture import open_capture
     blob, origin = open_capture(os.environ.get("CAPTURE_NAME"))
     with tempfile.TemporaryFile() as file:
@@ -31,6 +33,7 @@ def historical():
         file.seek(0)
         with gzip.GzipFile(fileobj=file) as stream:
             def timed():
+                """Validate capture rows and yield their relative session offsets."""
                 previous = 0.0
                 for line in stream:
                     event = json.loads(line)
@@ -43,6 +46,7 @@ def historical():
             events = iter(timed())
             item = next(events, None)
             def read(end, clock):
+                """Yield historical events whose paced offsets precede a boundary."""
                 nonlocal item
                 while item is not None and item[0] < end:
                     wait_until(clock + item[0])
@@ -53,6 +57,7 @@ def historical():
 
 
 def messages(raw):
+    """Parse an Alpaca WebSocket JSON payload and raise stream errors."""
     events = json.loads(raw)
     for event in events:
         if event["T"] == "error":
@@ -62,6 +67,7 @@ def messages(raw):
 
 @contextmanager
 def live():
+    """Yield a reader for authenticated live IEX trade events."""
     from dotenv import load_dotenv
     from websockets.sync.client import connect
     load_dotenv("/run/alpaca/.env", encoding="utf-8-sig")
@@ -78,6 +84,7 @@ def live():
         print(f"Subscribed to live {SYMBOL} trades on IEX", flush=True)
         pending = first
         def read(end, clock):
+            """Yield live trade events until the requested session boundary."""
             nonlocal pending
             while True:
                 for event in pending:
@@ -97,6 +104,7 @@ def live():
 
 
 def run():
+    """Publish session intervals to Kafka and mark each boundary as complete."""
     while not (STATUS / "ready").exists():
         wait_until(time.monotonic() + 0.5)
     source = historical if os.environ["SESSION_MODE"] == "historical" else live
@@ -104,6 +112,7 @@ def run():
         clock = time.monotonic()
         for index in range(1, INTERVALS + 1):
             def envelopes():
+                """Attach the active session run and interval to each event."""
                 for event in read(index * INTERVAL_SECONDS, clock):
                     event.update(run_id=os.environ["SESSION_ID"], interval=index)
                     yield json.dumps(event, separators=(",", ":")).encode()

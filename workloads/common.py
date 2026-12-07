@@ -4,6 +4,7 @@ from pyspark.sql import SparkSession
 
 
 def session(layer):
+    """Create the configured Spark session and storage paths for a workload layer."""
     host = os.environ["LAKE_ACCOUNT"] + ".dfs.core.windows.net"
     spark = (SparkSession.builder.appName("market-" + layer)
              .config("spark.sql.session.timeZone", "UTC")
@@ -19,6 +20,7 @@ def session(layer):
 
 
 def drain(frame, paths, layer, initialize=False):
+    """Run an available-now streaming query and report the processed batches."""
     dest = paths["data"] + "/" + layer
     if initialize:
         frame.sparkSession.createDataFrame([], frame.schema).write.format("delta").mode("ignore").save(dest)

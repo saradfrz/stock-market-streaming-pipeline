@@ -13,6 +13,7 @@ LAYERS = {"bronze", "silver", "gold", "csv"}
 
 
 def log_command(view, pod):
+    """Build the kubectl command used to follow a selected log view."""
     base = ["kubectl", "-n", cluster.NS]
     if view == "kafka":
         return [*base, "exec", "kafka-0", "--", "/opt/kafka/bin/kafka-console-consumer.sh",
@@ -23,6 +24,7 @@ def log_command(view, pod):
 
 
 def stream(view, pod):
+    """Stream and optionally filter one workload log view until exit."""
     command = log_command(view, pod)
     print(f"[{view}] following {pod if view not in ('broker', 'kafka') else 'kafka-0'}", flush=True)
     with subprocess.Popen(command, stdout=subprocess.PIPE, encoding="utf-8", errors="replace") as proc:
@@ -33,12 +35,14 @@ def stream(view, pod):
 
 
 def follow(view):
+    """Follow a market-session log view through a cluster credential context."""
     with cluster.connected():
         if stream(view, "job/market-session"):
             raise RuntimeError(f"{view} log stream failed")
 
 
 def observe(job, uid, saving):
+    """Launch log viewers and wait until a session job completes or fails."""
     windows = os.name == "nt" and sys.stdout.isatty()
     views = ["broker", "producer"] if saving else ["broker", "producer", "spark"]
     if windows and not saving:

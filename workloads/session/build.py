@@ -17,6 +17,7 @@ STATUS = Path("/session-status")
 
 
 def interval_bars(raw, trades, run_id, index):
+    """Return one-minute bars for trades belonging to a session interval."""
     received = raw.filter((F.get_json_object("payload", "$.run_id") == run_id)
                           & (F.get_json_object("payload", "$.interval") == str(index)))
     keys = clean(received).select(*KEY)
@@ -25,6 +26,7 @@ def interval_bars(raw, trades, run_id, index):
         "minute_utc", F.date_format("minute_utc", "yyyy-MM-dd'T'HH:mm:ss'Z'"))
 
 def write_csv(frame, blob):
+    """Write a Spark frame to Azure Blob Storage as CSV and return row count."""
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
         writer.writerow(frame.columns)
@@ -39,6 +41,7 @@ def write_csv(frame, blob):
 
 
 def build(spark, paths):
+    """Drain session Bronze and Silver tables and process interval boundaries."""
     rows = kafka_rows(spark)
     # Initialize both sinks even during a quiet live session.
     spark.createDataFrame([], rows.schema).write.format("delta").mode("ignore").save(paths["data"] + "/bronze")

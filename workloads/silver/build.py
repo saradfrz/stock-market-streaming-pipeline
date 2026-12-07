@@ -12,6 +12,7 @@ KEY = ["symbol", "event_time_raw", "exchange", "trade_id"]
 
 
 def clean(raw):
+    """Parse Bronze payloads, validate trades, and remove duplicate trade keys."""
     event = raw.select(F.from_json("payload", EVENT).alias("e"))
     trades = event.select(F.col("e.symbol").alias("symbol"), F.col("e.trade.t").alias("event_time_raw"),
                           F.col("e.trade.x").alias("exchange"), F.col("e.trade.i").alias("trade_id"),
@@ -26,4 +27,5 @@ def clean(raw):
 
 
 def build(spark, paths):
+    """Parse and validate Bronze trades into the Silver Delta table."""
     drain(clean(spark.readStream.format("delta").load(paths["data"] + "/bronze")), paths, "silver", initialize=True)
