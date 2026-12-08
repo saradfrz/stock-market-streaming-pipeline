@@ -2,17 +2,19 @@
 
 ## 5. Watch the session in the local BI dashboard
 
-Keep the continuous live pipeline running in the first PowerShell window. In a **second window**, start the React dashboard. It reads the committed Delta tables directly from Azure and checks for updates every second, displaying new Gold data when a commit is available. You can also open it after a session finishes, while the storage account still exists.
+Keep the pipeline running in the first PowerShell window. In a **second window**, start the React dashboard. It reads only the committed `gold_streaming` Delta table directly from Azure, refreshing every 60 seconds. OHLC, volume, VWAP, the latest window VWAP and the Gold records table use this single source. No separate transaction-log listing is performed; DuckDB resolves Delta metadata internally. You can also open it after a session finishes, while the storage account still exists.
 
 ### First-time setup
 
-Install Node.js 22.12 or later with npm. Open the project's `stock-market-bi` folder in File Explorer, type `powershell` in the address bar and press Enter. This opens the terminal beside the dashboard's `package.json`. Keep the dashboard folder inside the project so it can read `../config.json`.
+Install Node.js 22.12 or later with npm. Open PowerShell at the repository root (the folder containing `config.json`) or in `stock-market-bi`. The commands below detect either starting directory and move to the dashboard folder, where its `package.json` is located. Keep `stock-market-bi` inside the project so it can read `../config.json`.
 
 ```powershell
 & {
-    cd stock-market-bi
+    if (!(Test-Path .\package.json) -and (Test-Path .\stock-market-bi\package.json)) {
+        Set-Location .\stock-market-bi
+    }
     if (!(Test-Path .\package.json) -or !(Test-Path ..\config.json)) {
-        throw "Open PowerShell inside the project's stock-market-bi folder."
+        throw "Run this from the repository root or its stock-market-bi folder."
     }
     $env:Path = "$env:ProgramFiles\nodejs;$env:Path"
     node --version
@@ -25,6 +27,7 @@ Install Node.js 22.12 or later with npm. Open the project's `stock-market-bi` fo
     if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed. Check the npm output above." }
 }
 ```
+
 
 ### Connect this terminal to the project storage
 
@@ -79,19 +82,31 @@ If Azure reports `AuthorizationPermissionMismatch` and your user needs read acce
 
 ### Start the dashboard
 
-From the same `stock-market-bi` terminal, run:
+From the same terminal, run this block. It accepts either the repository root or the `stock-market-bi` folder:
 
 ```powershell
+if (!(Test-Path .\package.json) -and (Test-Path .\stock-market-bi\package.json)) {
+    Set-Location .\stock-market-bi
+}
+if (!(Test-Path .\package.json)) {
+    throw "Run this from the repository root or its stock-market-bi folder."
+}
 npm.cmd start
 ```
 
 When the terminal prints `Open http://127.0.0.1:4173`, open that address in your browser. Keep the terminal running while you use the dashboard.
 
-### Upgrade an existing Gold table
+### Troubleshoot an empty dashboard
 
-Finish any active session. From the project root in the signed-in pipeline terminal, run the two commands below in order. The Gold job rebuilds the table from committed Silver history and adds the rolling VWAP and window membership to existing results. Restart the dashboard with `npm.cmd start` from its folder after the job completes.
+Open http://127.0.0.1:4173/api/snapshot in your browser while the dashboard server is running. HTTP 202 indicates the initial read is still running; after a read finishes, the endpoint returns the latest completed snapshot (including a Gold warning, if any). The dashboard retains previous successful rows if Gold temporarily fails.
+
+From PowerShell in `stock-market-bi`, verify the Gold transaction log path:
 
 ```powershell
-python main.py deploy
-python main.py maintenance gold
+$symbol = (Get-Content ..\config.json -Raw | ConvertFrom-Json).symbol
+az storage blob list --account-name $env:MARKET_STORAGE_ACCOUNT --container-name data --auth-mode login --prefix "$symbol/gold_streaming/_delta_log/" --query "[].name" -o tsv
 ```
+
+Gold needs a committed Delta transaction log. If it is missing, inspect the Spark session and confirm the configured symbol and output path. Do not delete storage or checkpoints to fix the BI. The dashboard refreshes every 60 seconds and retains the last successful Gold snapshot during a query. Remote reads do not overlap. The browser checks the local API every three seconds only while a read is running, without starting another Azure query; otherwise it schedules the next refresh for 60 seconds after the previous cycle began. The dashboard shows the last successful read time in local time. Each read retrieves the latest 100 Gold windows; this is snapshot polling, not an incremental reader. Data becomes visible only after Spark commits it and DuckDB finishes reading it. A slow query may take longer than 60 seconds.
+
+Run `node --test` to check the local refresh and reader logic with mocked storage.

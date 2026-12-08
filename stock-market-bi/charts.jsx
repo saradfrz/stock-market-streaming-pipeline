@@ -1,9 +1,9 @@
 import React, {useLayoutEffect,useRef,useState} from 'react';
 
 const metrics = {
-  ohlc:['Price action','Gold OHLC · checks for updates every second','USD','#315cb6'],
+  ohlc:['Price action','Gold OHLC · 60-second refresh','USD','#315cb6'],
   volume:['Volume','Shares per 60-second window','Shares','#387d81'],
-  vwap:['VWAP','60-second event-time windows · 15-second slide','USD','#257678']
+  vwap:['VWAP','60-second event-time sliding windows','USD','#257678']
 };
 const step = 76, top = 18, bottom = 158, height = 186;
 const format = n => Number(n).toLocaleString('en-US',{maximumFractionDigits:5});

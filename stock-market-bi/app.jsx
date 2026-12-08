@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Chart} from './charts.jsx';
 import './style.css';
+import {REFRESH_MS} from './snapshot.js';
 
 function useSnapshot() {
   const [data, setData] = useState(null);
@@ -9,24 +10,31 @@ function useSnapshot() {
   const [progress,setProgress] = useState('');
   useEffect(() => {
     const abort = new AbortController();
-    let timer;
-    async function poll() {
-      let delay = 1000;
+    let timer, previous, cycleStarted;
+    async function poll(statusOnly = false) {
+      if (!statusOnly) cycleStarted = Date.now();
+      let pending = false;
       try {
-        const response = await fetch('/api/snapshot?progress=1', {signal: abort.signal, cache:'no-store'});
-        const body = await response.json();
+        const response = await fetch(statusOnly ? '/api/snapshot?progress=1' : '/api/snapshot', {signal: abort.signal, cache:'no-store'});
+        const raw = await response.text();
+        const body = JSON.parse(raw);
         if (response.status === 202) {
+          pending = true;
           setError('');
           setProgress(body.stage + ' · ' + body.elapsedSeconds + 's');
-          delay = 1000;
         } else {
           if (!response.ok) throw Error(body.error || 'Refresh failed');
-          setData(body); setError(''); setProgress('');
+          const {progress: currentProgress, ...snapshot} = body;
+          pending = !!currentProgress;
+          const serialized = JSON.stringify(snapshot);
+          if (serialized !== previous) { setData(snapshot); previous = serialized; }
+          setError('');
+          setProgress(currentProgress ? currentProgress.stage + ' · ' + currentProgress.elapsedSeconds + 's' : '');
         }
       } catch (e) {
         if (!abort.signal.aborted) { setError(e.message); setProgress(''); }
       } finally {
-        if (!abort.signal.aborted) timer = setTimeout(poll, delay);
+        if (!abort.signal.aborted) timer = setTimeout(() => poll(pending), pending ? 3000 : Math.max(1000, REFRESH_MS - (Date.now() - cycleStarted)));
       }
     }
     poll();
@@ -35,7 +43,6 @@ function useSnapshot() {
   return {data, error, progress};
 }
 
-const silver = [['event_time_raw','Event time (UTC)'],['symbol','Symbol'],['exchange','Exchange'],['id','Trade ID'],['price','Price'],['size','Shares'],['tape','Tape']];
 const gold = [['window_start','Window start (UTC)'],['window_end','Window end (UTC)'],['trade_count','Trades'],['volume','Shares'],['mean_price','Mean price'],['vwap','VWAP'],['open','Open'],['high','High'],['low','Low'],['close','Close']];
 function Records({title,cols,rows,empty}) {
   return <section className="panel"><div className="cardhead"><h2>{title}</h2><small>Latest {rows.length} of up to 100</small></div>
@@ -49,16 +56,16 @@ const symbol = document.querySelector('meta[name="market-symbol"]').content;
 function Dashboard({data}) {
   const windows = [...(data?.gold || empty)].reverse();
   return <>
-    <Chart metric="ohlc" rows={windows}/>
+    {(!windows.length || windows.some(r => ['open','high','low','close'].every(k => r[k] != null))) && <Chart metric="ohlc" rows={windows.filter(r => ['open','high','low','close'].every(k => r[k] != null))}/>} 
     <div className="pair"><Chart metric="volume" rows={windows}/><Chart metric="vwap" rows={windows}/></div>
-    <Records title="Silver trades" cols={silver} rows={data?.silver || empty} empty="Waiting for committed Silver trades."/>
-    <Records title="Gold · continuous Structured Streaming (60s event-time windows)" cols={gold} rows={data?.gold || empty} empty={data?.goldWarning || 'Waiting for committed event-time windows.'}/>
+    <Records title="Gold · native streaming windows" cols={gold} rows={data?.gold || empty} empty={data?.goldWarning || 'Waiting for committed event-time windows.'}/>
   </>;
 }
 
 function App() {
   const {data,error,progress} = useSnapshot();
   const latest = data?.gold?.[0];
+  const warning = data?.goldWarning || data?.refreshWarning;
   const price = Number(latest?.vwap);
   const hasVWAP = latest?.vwap != null && latest.vwap !== '' && Number.isFinite(price);
   return <main>
@@ -66,7 +73,7 @@ function App() {
       <div className="instrument">
         <p className="masthead">Market Pulse</p>
         <h1>{symbol}</h1>
-        <p className="header-note">Continuous stream · checks for Gold updates every second. Event-time windows span 60 seconds.</p>
+        <p className="header-note">Gold Delta Lake · refreshes every {REFRESH_MS / 1000} seconds. Event-time windows span 60 seconds.</p>
       </div>
       <div className="quote">
         <p className="metric-label">Latest window VWAP</p>
@@ -76,8 +83,9 @@ function App() {
           : data?.goldWarning ? 'Gold data unavailable.' : 'Waiting for a trading window.'}</p>
       </div>
     </header>
-    <div className="status"><span><b className={error?'warn':''}/> {error?'Refresh failed':progress || (data?'Connected to Delta':'Connecting to Delta…')}</span>
-      <span>Refresh every second</span></div>
+    <div className="status"><span><b className={error||warning?'warn':''}/> {error?'Refresh failed':progress || (warning?'Gold read incomplete': (data?'Connected to Gold':'Connecting to Gold…'))}</span>
+      <span>Refresh every {REFRESH_MS / 1000} seconds · Last successful read: {data?.lastSuccessfulRefresh ? new Date(data.lastSuccessfulRefresh).toLocaleTimeString() : '—'}</span></div>
+    {data?.refreshWarning && <p role="alert">{data.refreshWarning}</p>}
     {data?.goldWarning && <p role="alert">{data.goldWarning}</p>}
     {error && <p role="alert">{error} {data?'Showing the last successful read.':''}</p>}
     <Dashboard data={data}/>

@@ -83,44 +83,39 @@ def live():
             raise RuntimeError(f"Alpaca did not acknowledge the {SYMBOL} subscription")
         print(f"Subscribed to live {SYMBOL} trades on IEX", flush=True)
         pending = first
-        def read():
-            """Yield live trade events until Spark terminates the session."""
+        def read(end, clock):
+            """Yield live trades until the current finite interval closes."""
             nonlocal pending
+            deadline = clock + end
             while True:
+                if (STATUS / "spark-exit").exists():
+                    raise RuntimeError("Spark terminated")
                 for event in pending:
                     if event["T"] == "t" and event["S"] == SYMBOL:
                         yield {"symbol": SYMBOL, "trade": event}
                 pending = []
-                if (STATUS / "spark-exit").exists():
-                    raise RuntimeError("Spark terminated")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
                 try:
-                    pending = messages(ws.recv(timeout=1))
+                    pending = messages(ws.recv(timeout=min(1, remaining)))
                 except TimeoutError:
                     continue
         yield read
 
 
 def run():
-    """Publish live trades continuously or pace a finite historical replay."""
+    """Publish a finite live capture or historical replay in acknowledged intervals."""
     while not (STATUS / "ready").exists():
         wait_until(time.monotonic() + 0.5)
 
     run_id = os.environ["SESSION_ID"]
-    if os.environ["SESSION_MODE"] == "live":
-        with live() as read:
-            def envelopes():
-                """Attach the session identifier to each live trade."""
-                for event in read():
-                    event["run_id"] = run_id
-                    yield json.dumps(event, separators=(",", ":")).encode()
-            publish(envelopes())
-        return
-
-    with historical() as read:
+    source = live if os.environ["SESSION_MODE"] == "live" else historical
+    with source() as read:
         clock = time.monotonic()
         for index in range(1, INTERVALS + 1):
             def envelopes():
-                """Attach interval metadata to each replayed trade."""
+                """Attach session and interval metadata to each trade."""
                 for event in read(index * INTERVAL_SECONDS, clock):
                     event.update(run_id=run_id, interval=index)
                     yield json.dumps(event, separators=(",", ":")).encode()

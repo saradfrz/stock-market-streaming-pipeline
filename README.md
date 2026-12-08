@@ -14,7 +14,6 @@ python -m venv .venv
 python -m pip install -r workloads/requirements.txt
 az login --use-device-code
 $env:ARM_SUBSCRIPTION_ID = az account show --query id -o tsv
-Copy-Item .env.example .env
 ```
 
 Preencha `ALPACA_API_KEY` e `ALPACA_API_SECRET` em `.env`. Configure o ativo em `config.json`. Não publique credenciais nem arquivos Terraform state.
@@ -30,7 +29,7 @@ Se o ambiente já existe, preserve o state original e execute `python main.py de
 Escolha um modo por execução:
 
 ```powershell
-python main.py live
+
 python main.py download-history
 python main.py historical
 ```

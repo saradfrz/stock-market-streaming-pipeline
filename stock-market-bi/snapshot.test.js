@@ -1,37 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createReader,createRefresh} from './snapshot.js';
+import {createRefresh} from './snapshot.js';
 
-test('unchanged Delta version skips the data scan; late updates replace values', async()=>{
-  let version='00000000000000000001', volume=20, scans=0, checks=0;
-  const db={async runAndReadAll(sql,params){
-    let rows;
-    if(sql.includes('glob(')){checks++;rows=[{version}];assert.equal(params[0],'az://data/NVDA/gold_streaming/_delta_log/*.json');}
-    else {scans++;rows=[{symbol:'NVDA',window_start:'2026-12-07T12:00:00Z',window_end:'2026-12-07T12:01:00Z',volume,vwap:100}];}
-    return {getRowObjectsJson:()=>rows};
-  }};
-  const read=createReader(db,'az://data/NVDA/gold_streaming','NVDA');
-  const first=await read(); assert.equal(scans,1);
-  assert.equal(await read(),first); assert.equal(scans,1);
-  version='00000000000000000002'; volume=25;
-  const second=await read(); assert.equal(scans,2); assert.equal(second.gold[0].volume,25);assert.notEqual(first.etag,second.etag);
-  version='00000000000000000003'; const third=await read(); assert.equal(third.etag,second.etag);assert.equal(checks,4);
-});
-
-test('single-flight checks and one-second throttle',async()=>{
+test('completed data is returned even when the next refresh starts',async()=>{
   let now=0,calls=0;
   const refresh=createRefresh(async()=>++calls,1000,()=>now);
-  const a=refresh(),b=refresh();assert.equal(a,b);assert.equal(await a,1);
-  now=999;assert.equal(await refresh(),1);
-  now=1000;assert.equal(await refresh(),2);
+  const a=refresh(); assert.equal(refresh().pending,a.pending); await a.pending;
+  now=1000; const b=refresh(); assert.equal(b.cached,1); await b.pending;
+  assert.equal(refresh().cached,2); assert.equal(calls,2);
 });
 
-test('failed data scan retries the same commit',async()=>{
-  let fail=true;
-  const read=createReader({async runAndReadAll(sql){
-    if(sql.includes('glob('))return {getRowObjectsJson:()=>[{version:'00000000000000000001'}]};
-    if(fail)throw Error('temporary error');
-    return {getRowObjectsJson:()=>[]};
-  }},'az://data/NVDA/gold_streaming','NVDA');
-  await assert.rejects(read(),/temporary error/);fail=false;assert.deepEqual((await read()).gold,[]);
+
+test('default refresh interval is 60 seconds', async()=>{
+  let now=0,calls=0;
+  const refresh=createRefresh(async()=>++calls,undefined,()=>now);
+  await refresh().pending;
+  now=59999; assert.equal(refresh().pending,undefined); assert.equal(calls,1);
+  now=60000; const next=refresh(); assert.equal(next.cached,1); await next.pending;
+  assert.equal(refresh().cached,2); assert.equal(calls,2);
+});
+
+
+test('status-only requests never start a remote read', async()=>{
+  let now=0,calls=0;
+  const refresh=createRefresh(async()=>++calls,undefined,()=>now);
+  assert.equal(refresh(false).pending,undefined);
+  await refresh().pending;
+  now=60000;
+  assert.equal(refresh(false).cached,1);
+  assert.equal(refresh(false).pending,undefined);
+  assert.equal(calls,1);
+  await refresh().pending;
+  assert.equal(calls,2);
+});
+
+test('slow reads do not overlap across the 60-second boundary', async()=>{
+  let now=0,calls=0,finish;
+  const refresh=createRefresh(()=>{calls++;return new Promise(resolve=>{finish=resolve;});},undefined,()=>now);
+  const first=refresh();
+  await Promise.resolve();
+  now=120000;
+  assert.equal(refresh().pending,first.pending);
+  assert.equal(calls,1);
+  finish('gold'); await first.pending;
+  assert.equal(refresh(false).cached,'gold');
 });

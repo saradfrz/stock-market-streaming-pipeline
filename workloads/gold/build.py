@@ -5,6 +5,7 @@ from gold.export import write_gold_csv
 LAYER = "gold_streaming"
 WINDOW = "60 seconds"
 SLIDE = "15 seconds"
+WATERMARK = "10 minutes"
 
 
 def time_windows(trades):
@@ -12,7 +13,8 @@ def time_windows(trades):
     nanos = F.rpad(F.regexp_extract("event_time_raw", r"\.(\d+)", 1), 9, "0")
     order = F.struct(F.date_trunc("second", "event_time"), nanos,
                      "trade_id", "exchange", "event_time_raw")
-    return (trades.groupBy("symbol", F.window("event_time", WINDOW, SLIDE))
+    return (trades.withWatermark("event_time", WATERMARK)
+            .groupBy("symbol", F.window("event_time", WINDOW, SLIDE))
             .agg(F.count("*").alias("trade_count"), F.sum("size").alias("volume"),
                  F.avg("price").alias("mean_price"),
                  (F.sum(F.col("price") * F.col("size")) / F.sum("size"))
@@ -58,8 +60,8 @@ def build(spark, paths):
     frame = time_windows(trades)
     dest = paths["data"] + "/" + LAYER
     spark.createDataFrame([], frame.schema).write.format("delta").mode("ignore").save(dest)
-    # Complete mode retains state for old event times: historical replay may arrive
-    # after a newer live session. No watermark-based eviction in this small lab.
+    # Match the classroom example: Complete mode exposes provisional windows.
+    # The watermark is configured, but Complete mode does not evict old state.
     query = (frame.writeStream.format("delta").queryName("session_gold_streaming")
              .outputMode("complete")
              .option("checkpointLocation", paths["checkpoints"] + "/" + LAYER)

@@ -1,33 +1,16 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { openReader } from './reader.js';
+import { createRefresh } from './snapshot.js';
 
 const config = JSON.parse((await readFile(new URL('../config.json', import.meta.url), 'utf8')).replace(/^\uFEFF/, ''));
 const snapshot = await openReader(process.env.MARKET_STORAGE_ACCOUNT || '', config.symbol);
-let cached, pending, cachedAt = 0;
-let stage, started, failure, failedAt;
+let stage = 'Gold: reading Delta table', started = Date.now();
 function report(name) {
   stage = name;
   started = Date.now();
-  console.log('[snapshot]', new Date(started).toISOString(), name);
 }
-function refresh() {
-  if (cached && Date.now() - cachedAt < 1000) return cached;
-  if (failure && Date.now() - failedAt < 1000) throw failure;
-  pending ??= snapshot(report).then(data => {
-    failure = null;
-    console.log('[snapshot] Ready');
-    cached = data;
-    cachedAt = Date.now();
-    return data;
-  }).catch(error => {
-    failedAt = Date.now();
-    failure = Error(stage + ' failed. See the npm terminal for the DuckDB error.');
-    console.error('[snapshot]', failure.message, error.message);
-    throw failure;
-  }).finally(() => { pending = null; });
-  return pending;
-}
+const refresh = createRefresh(() => snapshot(report));
 
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
 createServer(async (req, res) => {
@@ -40,21 +23,24 @@ createServer(async (req, res) => {
   if (path === '/api/snapshot' || path === '/api/snapshot?progress=1') {
     res.setHeader('Content-Type', 'application/json');
     try {
-      const result = refresh();
-      if (pending && path.endsWith('?progress=1')) {
-        pending.catch(() => {});
-        res.writeHead(202).end(JSON.stringify({stage, elapsedSeconds: Math.floor((Date.now()-started)/1000)}));
+      const {cached, pending, error} = refresh(path === '/api/snapshot');
+      const progress = pending ? {stage, elapsedSeconds: Math.floor((Date.now()-started)/1000)} : null;
+      if (cached) {
+        res.end(JSON.stringify({...cached, ...(error ? {refreshWarning: error.message} : {}), ...(progress ? {progress} : {})}));
+      } else if (error) {
+        res.writeHead(503).end(JSON.stringify({error: error.message}));
+      } else if (pending) {
+        res.writeHead(202).end(JSON.stringify(progress));
       } else {
-        res.end(JSON.stringify(await result));
+        res.writeHead(202).end(JSON.stringify({stage, elapsedSeconds: 0}));
       }
-    }
-    catch (error) {
+    } catch (error) {
       console.error('Snapshot:', error.message);
-      res.writeHead(503).end(JSON.stringify({error:failure?.message || 'Could not read the Delta tables. Check the reader terminal.'}));
+      res.writeHead(503).end(JSON.stringify({error: error.message}));
     }
     return;
   }
-  if (path !== '/' && !/^\/assets\/[\w-]+\.(js|css)$/.test(path)) {
+  if (path !== '/' && !/^\/assets\/[\w.-]+\.(js|css)$/.test(path)) {
     res.writeHead(404).end(); return;
   }
   const file = path === '/' ? '/index.html' : path;

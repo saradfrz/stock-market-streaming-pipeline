@@ -1,0 +1,11 @@
+# Bounded Structured Streaming
+
+Both session modes publish events in the existing 15-second intervals for a finite 20-minute session (`session/__init__.py`). The live producer keeps one Alpaca WebSocket connection open during the session. Historical mode replays the capture at its recorded pace. Each acknowledged interval starts a sequence of Bronze, Silver and Gold `availableNow=True` queries; each consumes its available source backlog and terminates before the next layer runs. If processing is slower than ingestion, a query can consume data from subsequent intervals; interval markers are orchestration boundaries, not exact Spark offset boundaries. The session terminates after the final drain and Gold export. The actual job duration may exceed 20 minutes.
+
+Gold uses native `withWatermark("event_time", "10 minutes")` before the existing 60-second window / 15-second slide. Output mode remains Complete, matching the classroom example and exposing provisional aggregates. Complete mode retains aggregation state and rewrites the complete result; the watermark does not evict old Gold state. Silver validation and deduplication are unchanged. Gold CSV exports remain bounded snapshot exports, not streaming sinks.
+
+## Deployment
+
+Stop the old session before replacing the `workloads/` directory and redeploy the workload through the existing launcher. No table paths, schemas, checkpoint paths or environment variable names were intentionally changed. Back up existing Delta tables and checkpoints before switching: changing a stateful query to add watermarking may not be compatible with the old checkpoint/runtime. Validate in an isolated fresh environment first. If a checkpoint is incompatible, rebuild the matching sink and checkpoint together from retained source data; never delete only the checkpoint against an existing append sink. Retain existing data until a migration has been verified.
+
+The external launcher/container entrypoint, AKS environment and BI are not in this archive. Verify that the launcher allows the producer to finish and the Spark job to drain the final interval before terminating the pod, and that any timeout allows the processing and export overhead. No claim is made that the BI will receive new rows every three seconds.
