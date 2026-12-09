@@ -3,7 +3,6 @@ azure-storage-blob==12.25.1
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
-confluent-kafka==2.16.1
 cryptography==51.0.1
 idna==3.21
 isodate==0.7.2
