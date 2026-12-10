@@ -1,6 +1,15 @@
 # Market Pulse — Stock market streaming pipeline
 
-Continuous ingestion of Alpaca IEX trades through WebSocket and Kafka, simultaneous processing across the Bronze, Silver, and Gold layers with Spark Structured Streaming on Azure Kubernetes Service, and Delta Lake persistence in ADLS Gen2. Bronze preserves the raw events; Silver validates and deduplicates them; Gold updates 60-second event-time windows with a 15-second offset. The dashboard checks Silver and Gold every second and does not use CSV files as a source.
+Market Pulse turns individual US equity trades into price and volume metrics. A Python producer sends live Alpaca IEX trades or replays a saved session through Kafka on Azure Kubernetes Service (AKS). Spark preserves the incoming records in Bronze, validates and deduplicates trades in Silver, and writes overlapping event-time windows to Gold in Delta Lake. A local React dashboard reads Gold through Node.js and DuckDB.
+
+[View the portfolio presentation](https://saradfrz.github.io/portfolio/presentations/stock-market-streaming.html) · [Explore the Gold aggregation](workloads/gold/build.py) · [Read the session implementation](workloads/session/build.py)
+
+| Timing | Default | What it controls |
+| --- | --- | --- |
+| Input session | 20 minutes | Duration of live ingestion or paced historical replay. Spark can finish later. |
+| Producer interval | 15 seconds | After Kafka acknowledges an interval, Spark can drain Bronze, Silver, and Gold in order using checkpointed `availableNow` queries. A drain can include later records already available. |
+| Gold window | 60 seconds, sliding every 15 seconds | Each row summarizes one symbol and event-time window. Adjacent windows overlap, so adding their volumes would double-count trades. |
+| BI refresh | 60 seconds | DuckDB reads the latest 100 committed Gold windows. While a read is pending, React checks the local API for progress every three seconds. |
 
 ![Architecture](img/arquitecture.png)
 
@@ -8,7 +17,9 @@ Continuous ingestion of Alpaca IEX trades through WebSocket and Kafka, simultane
 
 ## 1. Prerequisites
 
-Windows PowerShell, Python, Azure CLI, Terraform, and kubectl. For BI, Node.js 22.12+.
+Use Windows PowerShell, Python, Azure CLI, Terraform, and kubectl. For the dashboard, install Node.js 22.12+ with npm. Have an Azure subscription for the deployment and Alpaca credentials with IEX trade access.
+
+**First run.** Use one PowerShell window at the repository root for sections 2–3. Keep the platform available and use a second window for section 4. Run teardown only after inspecting the results and saving any data you want to keep. Section 6 is a shortcut for an already-configured dashboard.
 
 ## 2. Configure the execution
 
@@ -31,7 +42,7 @@ az login --use-device-code
 $env:ARM_SUBSCRIPTION_ID = az account show --query id -o tsv
 ```
 
-If it is the first time executing this code, run 
+For the first deployment, confirm the subscription and register the Azure resource providers. Run the entire block in the same PowerShell window.
 ```
 az account show --query "{Subscription:name, ID:id}" -o table
 
@@ -49,7 +60,13 @@ foreach ($provider in $providers) {
 ```
 
 
-Fill in `ALPACA_API_KEY` and `ALPACA_API_SECRET` in `.env`. Configure the asset in `config.json`. Do not publish credentials or Terraform state files.
+Create the local credentials file from the template if it does not already exist.
+
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Fill in `ALPACA_API_KEY` and `ALPACA_API_SECRET` in the root `.env`. Keep credentials and Terraform state out of version control. Then provision the platform.
 
 ```powershell
 python main.py create
@@ -69,17 +86,17 @@ python main.py download-history
 python main.py historical
 ```
 
-`live` keeps the WebSocket, Kafka, and all three Spark queries active continuously until stopped with Ctrl+C. The queries process continuously with one-second triggers; Gold windows may change as events arrive and are committed to Delta. Live depends on market hours. `download-history` and `historical` are optional finite tools, separate from the live path: the former captures a period through REST, while the latter replays an existing capture stored locally or in Azure.
+The live producer holds one WebSocket open for the configured input session. Run it during an active IEX session to see incoming trades. Historical mode works outside market hours if the saved capture contains trades. Both modes finish after the final Spark drain and export.
 
-To process Gold from an existing Silver table, use `python main.py maintenance gold`. See [Gold — Structured Streaming](GOLD_STREAMING.md) for the model, checkpoints, exports, and migration. See [Local BI](stock-market-bi/README.md) to open the React dashboard. Updated diagrams are available in `docs/`.
+To process available Silver data separately, use `python main.py maintenance gold`. See [bounded streaming and checkpoint behavior](workloads/BOUNDED_STREAMING.md) and [dashboard setup](#4-watch-the-session-in-the-local-bi-dashboard).
 
-### 2.3 Tear down the infrastructure
+### 2.3 Optional teardown after you finish
 
 ```powershell
 python main.py destroy
 ```
 
-This command removes managed resources and their data; preserve required files before running it. The state of an existing environment must remain in the original checkout.
+**Skip teardown if you are continuing to replay or BI setup.** This command removes managed resources and their data. Preserve required files first and use the checkout containing the original Terraform state.
 
 ## 3. Run a session
 
@@ -90,7 +107,7 @@ python main.py download-history
 python main.py historical
 ```
 
-Capture fixes the UTC end time before the pod starts. The blob covers the half-open interval from 12 minutes before that time up to the end time. A quiet window saves zero trades and is replayed as four empty intervals. To see populated output outside market hours, replay an earlier populated capture by filename, for example `python main.py historical --capture 20261202T150000000000Z.jsonl.gz`. Use a filename that exists in your storage account.
+The launcher fixes the UTC end time before the capture pod starts. By default the capture covers the preceding 20 minutes and excludes the end instant. A quiet window can contain zero trades. To see populated output outside market hours, select an earlier populated capture, for example `python main.py historical --capture 20261202T150000000000Z.jsonl.gz`. Use a filename that exists in your storage account.
 
 ### 3.1 Replay a local capture
 
@@ -104,7 +121,7 @@ python main.py historical --capture ".\historical-data\NVDA\20261202T15000000000
 
 Use the actual filename and symbol. To select a window stored only in Azure, pass the filename without a directory.
 
-For incoming trades, run this command during an active IEX session.
+For live input instead of replay, run `python main.py live` during an active IEX session.
 
 ## 4. Watch the session in the local BI dashboard
 
@@ -216,9 +233,9 @@ Gold requires a committed Delta transaction log. If it is missing, inspect the S
 
 Run `node --test` to test the local refresh and reader logic with mocked storage.
 
-### 4.6 Upgrade an existing Gold table
+### 4.6 Refresh Gold from committed Silver
 
-Finish any active session. From the project root in the signed-in pipeline terminal, run the two commands below in order. The Gold job rebuilds the table from committed Silver history and adds the rolling VWAP and window membership to existing results. Restart the dashboard with `npm.cmd start` from its folder after the job completes.
+Finish any active session. In the signed-in pipeline terminal, publish the workload and then process available Silver records using the Gold checkpoint. Gold writes the complete aggregate result and exports a snapshot for the committed version. If changing the stateful aggregation on an existing deployment, review the [checkpoint migration notes](workloads/BOUNDED_STREAMING.md) first. Restart the dashboard with `npm.cmd start` from its folder after the job completes.
 
 ```powershell
 python main.py deploy
@@ -229,12 +246,12 @@ python main.py maintenance gold
 
 | View | What to expect |
 | --- | --- |
-| Silver trades | Up to 100 recent validated, deduplicated trades for the configured symbol. |
-| Sliding trade window | The shaded band shows the exact ten Silver trades referenced by the selected Gold row. Its dashed line is the Gold VWAP, calculated as total traded value divided by total shares. |
-| Gold rolling ten-trade windows | Up to 100 committed windows for the configured symbol. Gold needs ten valid trades for the symbol and normally refreshes at three-minute input boundaries. |
-| OHLC, trade count and VWAP | One candle, count and volume-weighted average price per UTC trade minute, calculated from all matching Silver trades. During replay, the horizontal axis shows the original market time. |
+| OHLC | Open, high, low, and close within each overlapping 60-second event-time window. |
+| Volume | Total shares traded within each window. |
+| VWAP | Sum of price times size divided by total shares. The header shows the latest window’s VWAP. |
+| Gold records | Up to 100 windows with UTC boundaries, trade count, volume, mean price, VWAP, and OHLC. |
 
-The dashboard reads Silver and Gold directly for the symbol in `config.json`. It includes committed trades across sessions, ordered by market event time. Replaying already deduplicated trades can leave the dashboard unchanged.
+Replay preserves original market timestamps. Replaying the same trades can leave the charts unchanged after Silver deduplicates them.
 
 **If the page is empty**, check that you ran `live` or `historical` with a nonempty window. `download-history` only saves the capture. If Silver has rows and Gold is empty, wait for the first Gold commit and the next browser refresh. For a **403** or a failed read, inspect the dashboard terminal, confirm the selected account and check your blob data permissions.
 
@@ -247,10 +264,11 @@ In Azure portal, open **Resource groups → rg-market-streaming → the storage 
 | Container and path | Contents |
 | --- | --- |
 | `exports/<SYMBOL>/history/windows/` | One compressed capture per requested window. The filename records its UTC start. |
-| `data/<SYMBOL>/bronze`, `data/<SYMBOL>/silver`, `data/<SYMBOL>/gold` | Kafka records, validated and deduplicated trades, and rolling ten-trade results. |
-| `exports/<SYMBOL>/runs/<run-id>/` | Four files named `interval-01.csv` through `interval-04.csv`. Each contains one-minute price bars for its interval. |
-
-The launcher prints the run ID. The input intervals close after 3, 6, 9 and 12 minutes. Files appear after Spark finishes processing each interval and uploads it. A header-only CSV means that interval had no qualifying trades.
+| `data/<SYMBOL>/bronze` | Raw Kafka records. |
+| `data/<SYMBOL>/silver` | Validated and deduplicated trades. |
+| `data/<SYMBOL>/gold_streaming` | Delta aggregates keyed by symbol, window start, and window end. |
+| `exports/<SYMBOL>/datamarts/gold-time-windows/source-gold-version=<N>.csv` | Ordered snapshot of the committed Gold version. |
+| `checkpoints/<SYMBOL>/` | Spark query progress and state, plus the last successful Gold export marker. |
 
 Download any captures or results you want to keep. From the checkout containing the original Terraform state, run:
 
@@ -262,7 +280,7 @@ This removes the project storage, cluster and node resources after you approve t
 
 ## 6. Local BI setup and diagnostics
 
-This standalone React app reads the existing Azure Delta tables through a local Node.js process. It works alongside the pipeline and reads rolling metrics from the Gold workload. The browser receives only the rows and minute bars needed for the page. DuckDB runs in memory and uses the Delta transaction logs to select committed files.
+Use section 4 for a first-time setup or to diagnose access errors. The shortcut below starts the same local React dashboard once Azure access and the project storage account are configured.
 
 ### 6.1 Start in Windows PowerShell
 
@@ -280,7 +298,7 @@ Open **http://127.0.0.1:4173** and leave the terminal running. First start needs
 
 ### 6.2 What refresh means
 
-The browser requests a snapshot immediately and every 60 seconds. The local reader coalesces simultaneous requests and caches a successful response for 55 seconds. It reads the configured symbol's Silver and Gold tables once each. Each grid shows the latest 100 records in event-time order. The minute bars use Silver prices and sizes. The rolling charts and the sliding window use the VWAP and mean recorded by Spark in Gold. The reader matches the ten keys stored with each Gold window to the corresponding Silver trades.
+The dashboard requests a Gold snapshot on startup. The local reader allows one remote read at a time and retains the last completed result. See section 4.5 for polling and timing details.
 
 Replay uses original market time. A replay of trades already in Silver can leave the charts unchanged. Silver and Gold commit independently.
 
@@ -288,11 +306,11 @@ Replay uses original market time. A replay of trades already in Silver can leave
 
 - **403 when querying storage** — check the signed-in Azure user, the selected account and blob data permissions. Check storage firewall or private-network access if the role is already assigned.
 - **Delta table unavailable** — run a live or historical session at least once. Capture-only mode writes an archive and never creates Bronze/Silver/Gold tables. The Node terminal logs the underlying query error.
-- **Gold is empty** — check for a Gold commit after the next configured session interval. A complete window requires ten distinct Silver trades for the symbol.
-- **Slow polling** — the reader loads the symbol’s committed Silver and Gold data over the network. The browser skips a tick while its previous read is pending. Previous data remains visible on a refresh failure.
+- **Gold is empty** — Confirm that the selected symbol had trades in the capture and that Silver and Gold completed. A single valid trade can contribute to multiple Gold windows.
+- **Slow polling** — Check the dashboard terminal and the last successful read time. DuckDB reads Gold over the network. Azure reads do not overlap.
 - **Port 4173 in use** — stop the previous instance before starting another.
 
-The sliding window explores the newest 100 committed Gold windows for the configured symbol. Play advances to the next available window every 750 ms. The shaded band covers its ten Silver trades and the dashed line shows its stored Gold VWAP. Previous, Next and the slider inspect a fixed snapshot. Follow latest resumes tracking new commits.
+Use the UTC window boundaries in the Gold table to match a chart point to the corresponding Delta row.
 
 ## 7. Pipeline commands in Windows PowerShell
 
@@ -338,11 +356,11 @@ These are individual jobs and archive utilities. The maintenance archive command
 | `python main.py maintenance pipeline` | Run Bronze, Silver, and Gold in sequence against existing inputs. |
 | `python main.py maintenance bronze` | Run the Kafka-to-Bronze stage. |
 | `python main.py maintenance silver` | Process Bronze trades into Silver. |
-| `python main.py maintenance gold` | Check the Silver version and workload release, and rebuild Gold and its exports when due. |
+| `python main.py maintenance gold` | Process available Silver records into Gold and export the committed Gold version if needed. |
 
-### 7.3 Set Gold to refresh every minute
+### 7.3 Optionally change the session interval
 
-In `workloads/session/__init__.py`, set `INTERVAL_SECONDS = 60`. Keep the existing `INTERVALS` calculation. Set `DURATION = timedelta(minutes=12)` if you want twelve one-minute intervals. Run `python main.py deploy` before starting the next session. Spark checks Gold after processing Bronze and Silver for each interval, so actual visibility can lag the boundary. Each Gold row still represents a rolling window of ten trades.
+The defaults in `workloads/session/__init__.py` are `INTERVAL_SECONDS = 15` and a 20-minute duration. For a one-minute producer interval, set `INTERVAL_SECONDS = 60` and keep the existing `INTERVALS` calculation. For a twelve-minute input session, also set `DURATION = timedelta(minutes=12)`. Run `python main.py deploy` before the next session. These settings control producer boundaries. Gold window length and slide are defined independently in `workloads/gold/build.py`, and BI refresh is configured in `stock-market-bi/snapshot.js`.
 
 ### 7.4 Recover from “A session is already running”
 
@@ -424,26 +442,20 @@ CREATE OR REPLACE VIEW silver AS
 SELECT * FROM delta_scan('az://data/NVDA/silver');
 
 CREATE OR REPLACE VIEW gold AS
-SELECT * FROM delta_scan('az://data/NVDA/gold');
+SELECT * FROM delta_scan('az://data/NVDA/gold_streaming');
 ```
 
 Refresh the connection in **Database Navigator** and expand **main → Views**. The three views persist in the local database. After reconnecting, rerun the `LOAD` and `CREATE OR REPLACE SECRET` statements in the SQL session you use for queries.
 
 ### 8.4 Inspect the latest Gold windows
 
-Each row shows the ten-trade window ending at the indicated event time. Run this query in the SQL editor to see the latest 20 windows and their volume-weighted average prices:
+Each row covers one symbol and one event-time window. Query the latest 20 windows in the SQL editor.
 
 ```sql
-SELECT event_time_raw AS window_end_utc,
-       symbol,
-       trade_id,
-       trade_count,
-       mean_10,
-       vwap
+SELECT symbol, window_start, window_end, trade_count, volume,
+       mean_price, vwap, open, high, low, close
 FROM gold
-ORDER BY date_trunc('second', CAST(event_time_raw AS TIMESTAMP)) DESC,
-         rpad(regexp_extract(event_time_raw, '[.]([0-9]+)', 1), 9, '0') DESC,
-         trade_id DESC, exchange DESC, event_time_raw DESC
+ORDER BY window_end DESC, symbol
 LIMIT 20;
 ```
 
@@ -451,4 +463,6 @@ For an authorization error, verify blob read access with the PowerShell command 
 
 [DBeaver with DuckDB](https://duckdb.org/docs/current/guides/sql_editors/dbeaver) · [DuckDB Azure authentication](https://duckdb.org/docs/stable/extensions/azure)
 
+## License
 
+See [LICENSE](LICENSE) and [NOTICE](NOTICE) for licensing and attribution.
