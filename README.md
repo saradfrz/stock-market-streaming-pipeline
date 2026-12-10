@@ -2,6 +2,10 @@
 
 Continuous ingestion of Alpaca IEX trades through WebSocket and Kafka, simultaneous processing across the Bronze, Silver, and Gold layers with Spark Structured Streaming on Azure Kubernetes Service, and Delta Lake persistence in ADLS Gen2. Bronze preserves the raw events; Silver validates and deduplicates them; Gold updates 60-second event-time windows with a 15-second offset. The dashboard checks Silver and Gold every second and does not use CSV files as a source.
 
+![Architecture](img/arquitecture.png)
+
+![Azure Architecture](img/az-architecture.png)
+
 ## 1. Prerequisites
 
 Windows PowerShell, Python, Azure CLI, Terraform, and kubectl. For BI, Node.js 22.12+.
