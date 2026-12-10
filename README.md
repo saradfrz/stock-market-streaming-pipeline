@@ -27,6 +27,24 @@ az login --use-device-code
 $env:ARM_SUBSCRIPTION_ID = az account show --query id -o tsv
 ```
 
+If it is the first time executing this code, run 
+```
+az account show --query "{Subscription:name, ID:id}" -o table
+
+$providers = @(
+    "Microsoft.Compute",
+    "Microsoft.Network",
+    "Microsoft.Storage",
+    "Microsoft.ContainerService",
+    "Microsoft.ManagedIdentity"
+)
+foreach ($provider in $providers) {
+    az provider register --namespace $provider --wait
+    if ($LASTEXITCODE -ne 0) { throw "Registration failed for $provider" }
+}
+```
+
+
 Fill in `ALPACA_API_KEY` and `ALPACA_API_SECRET` in `.env`. Configure the asset in `config.json`. Do not publish credentials or Terraform state files.
 
 ```powershell
@@ -36,6 +54,12 @@ python main.py create
 If the environment already exists, preserve the original state and run `python main.py deploy` to publish the revised code without recreating the environment.
 Choose one mode per execution:
 
+Execute in live mode
+```powershell
+python main.py live
+```
+
+Execute in historical mode
 ```powershell
 python main.py download-history
 python main.py historical
@@ -55,7 +79,7 @@ This command removes managed resources and their data; preserve required files b
 
 ## 3. Run a session
 
-To try the complete historical path, run these commands in order in the same PowerShell window. Wait for the first command to finish.
+To try the historical path, run these commands in order in the same PowerShell window. Wait for the first command to finish.
 
 ```powershell
 python main.py download-history
